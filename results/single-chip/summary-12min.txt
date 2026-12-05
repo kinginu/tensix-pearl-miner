@@ -1,0 +1,23 @@
+config: m 16384 n 337920 k 4160 (dpl 4096) panels 32 cores 110, pass 22.68 T MAC, 21626880 hash tiles; share nbits 0x1b00fcd6, P(share)/tile 3.679e-09
+wall 720.5 s, jobs 4, passes 2932 (check 118), finished after their job's end: 11
+EFFECTIVE all tiles: 92.28 T H/s (hash-tile MACs/s); excluding passes finishing after the job switch: 91.94
+per pass: median host interval 245.1 ms -> 92.54 T MAC/s while mining; device cycles/pass (median) 227.9 M
+time: job setup (hashes, gen B', upload B', first two A') 3.5 s total over 4 jobs (0.87 s each, 0.48 % of wall); steady pass intervals 716.4 s (99.4 %)
+   job gen_b_s: mean 0.495 s
+   job upload_b_s: mean 0.212 s
+   job job_hashes_s: mean 0.040 s
+   pass seeds_ms: mean 2.4
+   pass gen_ms: mean 34.1
+   pass up_us: mean 12551.0
+   pass wait_us: mean 230741.6
+miner process CPU 1066 s = 1.48 cores
+verifier_cpu_s: 34 s = 0.05 cores
+checker_cpu_s: 1376 s = 1.91 cores (validation only, not part of a miner)
+SHARES: reported 256, verifier accepted 256 (100.00 %), device hash == golden 256; expected 233.3 +- 15.3 (Poisson), observed - expected = +1.49 sigma
+controls: 26 shares, wrong nonce accepted 0, perturbed header accepted 0 (both must be 0)
+verifier: proof build median 43 ms, verify median 1.6 ms, latency median 0.09 s
+share-implied rate: 256 shares x 285.0 T MAC/share / 720 s = 101.26 T MAC/s (+- 6.33)
+COMPLETENESS: 118 check nonces, 9968640 hash tiles recomputed independently, reference hits 2573, device hits 2573, sets equal 118/118, hashes equal 118/118, missing 0, extra 0; expected loose hits 2433.8 +- 49.3; max|acc| 287597 (bias limit 4194304)
+loose-bound hits over whole check passes: 624106 vs expected 623040 +- 789 (+1.35 sigma); overflowing hit pages 0
+telemetry (chip 2, samples with power > 80 W: 6821 of 7177): aiclk mean 932 MHz (min 912, max 1350), power mean 124.9 W, current 183 A, vcore 684 mV, asic temp max 55.0 C
+  -> T MAC/J at the measured rate: 0.739

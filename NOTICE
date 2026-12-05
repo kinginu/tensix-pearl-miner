@@ -1,0 +1,24 @@
+tensix-pearl-miner
+Copyright 2026 The tensix-pearl-miner authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository contains no copied third-party source code. It relates to the following works:
+
+- Pearl reference implementation, https://github.com/pearl-research-labs/pearl (ISC License,
+  Copyright (c) 2025-2026 Pearl Research Labs). golden/pearl_golden.py is an independent reimplementation of the
+  Pearl V3 proof of work, written from reading that code; docs/PROTOCOL.md cites its files at a pinned commit.
+  The upstream code is not vendored: the tests and the miner use its official Python binding, built from a clone
+  in upstream/ (ignored by git).
+
+- Tenstorrent tt-metal, https://github.com/tenstorrent/tt-metal (Apache License 2.0). The host programs and
+  kernels are written against the tt-metal / Metalium API and its compute and data-movement kernel APIs; the
+  structure of the host programs follows the tt-metal programming examples.
+
+- Tenstorrent ISA documentation, https://github.com/tenstorrent/tt-isa-documentation (source code under the
+  Apache License 2.0). probes/lowrank-lofi/fpu_model.py ports the matrix-unit arithmetic functional model
+  (LaneSumOfProducts, LanePairResult) from WormholeB0/TensixTile/TensixCoprocessor/MatrixUnitArithmetic.md.
+
+- Pool wire format. The pool message shapes in miner/py/pool_client.py were learned from public pool
+  documentation, from reading the source of two open-source Pearl miners, and from our own wire logs. Only
+  protocol facts (message member names and the proof encoding) were used; no code was copied.

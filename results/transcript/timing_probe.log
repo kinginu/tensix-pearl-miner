@@ -1,0 +1,10 @@
+TR0_ct4 | --tr 0 --ct 4 | ticks_last Kt256=73584 Kt1024=287217 | cycles_per_tile_matmul=34.771 cycles_per_device_tile_per_chunk=139.1
+TR0_ct3 | --tr 0 --ct 3 | ticks_last Kt256=56063 Kt1024=217545 | cycles_per_tile_matmul=35.044 cycles_per_device_tile_per_chunk=140.2
+TR1_ct3 | --tr 1 --ct 3 | ticks_last Kt256=65949 Kt1024=227262 | cycles_per_tile_matmul=35.007 cycles_per_device_tile_per_chunk=140.0
+TR2_ct3 | --tr 2 --ct 3 | ticks_last Kt256=103911 Kt1024=383820 | cycles_per_tile_matmul=60.744 cycles_per_device_tile_per_chunk=243.0
+TR3_ct3_transcript_only | --tr 3 --ct 3 | ticks_last Kt256=42765 Kt1024=156443 | cycles_per_tile_matmul=24.670 cycles_per_device_tile_per_chunk=98.7
+TR3_ct1_transcript_only | --tr 3 --ct 1 | ticks_last Kt256=15429 Kt1024=56117 | cycles_per_tile_matmul=26.490 cycles_per_device_tile_per_chunk=106.0
+TR1_ct3_refactor | --tr 1 --ct 3 | ticks_last Kt256=60775 Kt1024=222099 | cycles_per_tile_matmul=35.010 cycles_per_device_tile_per_chunk=140.0
+TR4_ct3_same_half | --tr 4 --ct 3 | ticks_last Kt256=96206 Kt1024=366582 | cycles_per_tile_matmul=58.675 cycles_per_device_tile_per_chunk=234.7
+TR1_ct3_final | --tr 1 --ct 3 | ticks_last Kt256=60761 Kt1024=222137 | cycles_per_tile_matmul=35.021 cycles_per_device_tile_per_chunk=140.1
+TR0_ct3_final | --tr 0 --ct 3 | ticks_last Kt256=56089 Kt1024=217384 | cycles_per_tile_matmul=35.003 cycles_per_device_tile_per_chunk=140.0

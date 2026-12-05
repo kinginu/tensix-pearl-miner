@@ -1,0 +1,186 @@
+#!/bin/bash
+# mine.sh: one-command start of the Pearl miner on this host's Tenstorrent chips (Blackhole or Wormhole).
+#
+#   ./mine.sh PAYOUT_ADDRESS [OPTIONS]   set up what is missing, check one chip, then mine on all chips
+#   ./mine.sh status                     one-screen status
+#   ./mine.sh stop                       clean stop (miners drain and close their chips)
+#
+# The address may also come from PEARL_ADDRESS. Options (environment variable in brackets):
+#   --pool-host HOST    pool endpoint (PEARL_POOL_HOST; default: the pool host in miner/config.example.json)
+#   --pool-port PORT    (PEARL_POOL_PORT; default from miner/config.example.json)
+#   --worker NAME       worker name shown by the pool (PEARL_WORKER; default: the short host name)
+#   --chips "0 1"       chips to mine on (PEARL_CHIPS; default: every chip found)
+#   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)
+#   --dry-run           detect, write the config and print every command without building or opening a device
+# Requires TT_METAL_HOME: a built tt-metal tree. Everything else is created on the first run.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")" && pwd)
+MINER="$ROOT/miner/pearl-miner"
+UPSTREAM_COMMIT=94aaa613ec8196894869c2eff9216460c240eb87
+
+die() { echo "mine.sh: $*" >&2; exit 2; }
+say() { echo "== $*"; }
+# run CMD...: execute, or only print in --dry-run
+run() {
+    if [ "$DRY" = 1 ]; then printf '[dry-run]'; printf ' %q' "$@"; echo; else "$@"; fi
+}
+
+# status reads the configuration mine.sh wrote (for the pool-side statistics of the payout address)
+if [ -z "${PEARL_POOL_CONFIG:-}" ] && [ -f "$ROOT/miner/config.local.mine.json" ]; then export PEARL_POOL_CONFIG="$ROOT/miner/config.local.mine.json"; fi
+case "${1:-}" in
+status) shift; exec "$MINER" status "$@" ;;
+stop) shift; exec "$MINER" stop "$@" ;;
+-h|--help|help) awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; exit 0 ;;
+esac
+
+ADDR=${PEARL_ADDRESS:-}
+HOST=${PEARL_POOL_HOST:-}
+PORT=${PEARL_POOL_PORT:-}
+WORKER=${PEARL_WORKER:-$(hostname -s 2>/dev/null || echo rig1)}
+CHIPS=${PEARL_CHIPS:-}
+DRY=0
+SKIP_CHECK=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --pool-host) HOST=${2:?}; shift 2 ;;
+    --pool-port) PORT=${2:?}; shift 2 ;;
+    --worker) WORKER=${2:?}; shift 2 ;;
+    --chips) CHIPS=${2:?}; shift 2 ;;
+    --skip-selfcheck) SKIP_CHECK=1; shift ;;
+    --dry-run) DRY=1; shift ;;
+    -*) die "unknown option $1 (see ./mine.sh --help)" ;;
+    *) [ -z "$ADDR" ] || [ "$ADDR" = "$1" ] || die "two payout addresses given ($ADDR and $1)"; ADDR=$1; shift ;;
+    esac
+done
+
+# 1. Payout address: required, a Pearl mainnet address (prl1p..., bech32m checksum).
+[ -n "$ADDR" ] || die "no payout address. Usage: ./mine.sh prl1p... (or set PEARL_ADDRESS; ./mine.sh --help for options). A wallet can be created with miner/wallet_create.sh."
+case "$ADDR" in prl1p*) ;; *) die "the payout address must start with prl1p (a Pearl mainnet address); got '$ADDR'" ;; esac
+python3 -I - "$ADDR" <<'PY' || die "'$ADDR' is not a valid Pearl address (bad characters or checksum); copy it again from your wallet"
+import sys
+a = sys.argv[1]
+cs = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+hrp, data = a[:a.rfind("1")], a[a.rfind("1") + 1:]
+if a.lower() != a or len(a) > 90 or len(data) < 7 or any(c not in cs for c in data):
+    sys.exit(1)
+def polymod(v):
+    g = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+    c = 1
+    for x in v:
+        b = c >> 25
+        c = (c & 0x1FFFFFF) << 5 ^ x
+        for i in range(5):
+            c ^= g[i] if (b >> i) & 1 else 0
+    return c
+v = [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp] + [cs.index(c) for c in data]
+sys.exit(0 if polymod(v) == 0x2BC830A3 else 1)
+PY
+
+# 2. Board type and chips (sysfs only; no device is opened).
+USER_ARCH=${PEARL_ARCH:-}
+# shellcheck source=miner/env.sh
+. "$ROOT/miner/env.sh"
+if [ -z "$USER_ARCH" ]; then
+    ARCH=$(detect_arch) || die "no supported Tenstorrent board found (is the tt-kmd driver loaded? ls /dev/tenstorrent)"
+    export PEARL_ARCH=$ARCH
+    LIB=$ROOT/$ARCH/build/libpbminer.so
+fi
+FOUND=$(all_chips | paste -sd' ')
+CHIPS=${CHIPS:-$FOUND}
+[ -n "${CHIPS// /}" ] || die "no chips found"
+cards=$(for d in $(devs); do card_type "$d"; done | sort | uniq -c | awk '{printf "%s%s x %s", sep, $1, $2; sep=", "}')
+say "board: $ARCH ($cards), chips found: $FOUND; mining on: $CHIPS"
+if [ "$DRY" = 1 ]; then
+    for c in $CHIPS; do
+        (chip_env "$c"; echo "[dry-run] chip $c: TT_VISIBLE_DEVICES=$TT_VISIBLE_DEVICES TT_DEV=$TT_DEV, board device /dev/tenstorrent/$(chip_devs "$c" | paste -sd,)")
+    done
+fi
+
+# 3. tt-metal and host tools.
+need_tt_metal
+say "tt-metal: $TT_METAL_HOME"
+missing=""
+for t in python3.12 cmake ninja tmux git cargo "${CXX:-clang++-20}"; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
+if [ -n "$missing" ]; then
+    msg="missing host tools:$missing (see Requirements in README.md; Rust via https://rustup.rs)"
+    if [ "$DRY" = 1 ]; then echo "warning: $msg"; else die "$msg"; fi
+fi
+
+# 4. Python environment with the official Pearl binding (first run only).
+PY="$ROOT/.venv/bin/python"
+if [ -x "$PY" ] && "$PY" -c "import numpy, blake3, pearl_mining" 2>/dev/null; then
+    say "Python environment: ready"
+else
+    say "Python environment: creating .venv and building the official Pearl binding (first run, a few minutes)"
+    if [ ! -d "$ROOT/upstream/.git" ]; then
+        run git clone https://github.com/pearl-research-labs/pearl "$ROOT/upstream"
+    fi
+    run git -C "$ROOT/upstream" checkout --quiet "$UPSTREAM_COMMIT"
+    [ -x "$PY" ] || run python3.12 -m venv "$ROOT/.venv"
+    run "$ROOT/.venv/bin/pip" install --quiet -r "$ROOT/requirements.txt"
+    if [ "$DRY" = 1 ]; then
+        echo "[dry-run] (cd $ROOT/upstream/py-pearl-mining && VIRTUAL_ENV=$ROOT/.venv $ROOT/.venv/bin/maturin develop --release)"
+    else
+        (cd "$ROOT/upstream/py-pearl-mining" && VIRTUAL_ENV="$ROOT/.venv" "$ROOT/.venv/bin/maturin" develop --release)
+    fi
+fi
+
+# 5. Device library (first run, or after a source change).
+newer=$(find "$ROOT/$ARCH" "$ROOT/common" -maxdepth 1 -newer "$LIB" \( -name '*.cpp' -o -name '*.h' -o -name CMakeLists.txt \) 2>/dev/null | head -1 || true)
+if [ -f "$LIB" ] && [ -z "$newer" ]; then
+    say "device library: $LIB"
+else
+    say "device library: building $ARCH/build/libpbminer.so"
+    run "$MINER" build
+fi
+
+# 6. Pool configuration (regenerated on every start; a hand-written PEARL_POOL_CONFIG is used as it is).
+if [ -n "${PEARL_POOL_CONFIG:-}" ] && [ "$PEARL_POOL_CONFIG" != "$ROOT/miner/config.local.mine.json" ]; then
+    CFG=$PEARL_POOL_CONFIG
+    say "pool configuration: $CFG (from PEARL_POOL_CONFIG, not modified)"
+else
+    CFG="$ROOT/miner/config.local.mine.json"
+    (umask 077; python3 -I - "$ROOT/miner/config.example.json" "$CFG" "$ADDR" "$HOST" "$PORT" "$WORKER" <<'PY'
+import json, sys
+src, dst, addr, host, port, worker = sys.argv[1:]
+c = json.load(open(src))
+c["wallet"] = addr
+c["host"] = host or c["host"]
+c["port"] = int(port or c["port"])
+c["worker"] = worker or c["worker"]
+json.dump(c, open(dst, "w"), indent=2)
+open(dst, "a").write("\n")
+PY
+    )
+    export PEARL_POOL_CONFIG=$CFG
+    say "pool configuration: $CFG (pool $(python3 -I -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["host"] + ":" + str(c["port"]) + (" TLS" if c.get("tls") else "") + ", worker " + c["worker"])' "$CFG"))"
+fi
+
+# 7. Self-check on one chip: once per code revision and architecture (about 5 minutes).
+REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+MARK="$ROOT/logs/selfcheck-ok-$ARCH-$REV"
+first=${CHIPS%% *}
+if [ "$SKIP_CHECK" = 1 ]; then
+    say "self-check: skipped (--skip-selfcheck)"
+elif [ -e "$MARK" ]; then
+    say "self-check: passed earlier for revision $REV"
+else
+    say "self-check on chip $first (about 5 minutes; nothing is sent to the pool)"
+    run "$ROOT/miner/smoke_test.sh" "$first"
+    [ "$DRY" = 1 ] || { mkdir -p "$ROOT/logs"; date -u +%FT%TZ > "$MARK"; }
+fi
+
+# 8. Mine on all chips under the supervisor (tmux session pearl-miner).
+nb=$(( $(nproc) / 2 )); [ "$nb" -le 8 ] || nb=8; [ "$nb" -ge 2 ] || nb=2
+export PEARL_CHIPS=$CHIPS
+say "starting the miner on chips $CHIPS"
+[ "$DRY" = 1 ] && echo "[dry-run] environment: PEARL_ARCH=$PEARL_ARCH PEARL_CHIPS='$PEARL_CHIPS' PEARL_POOL_CONFIG=$PEARL_POOL_CONFIG"
+run "$MINER" start --check-every 2000 --b-threads "$nb"
+cat <<EOF
+
+The miner runs in the background (tmux session pearl-miner); it restarts chips itself and stops on overheating.
+  status:  ./mine.sh status        (first shares after a few minutes; the pool's site shows them under your address)
+  stop:    ./mine.sh stop          (waits until every chip has closed cleanly; never kill the processes)
+  logs:    $PEARL_LOGDIR
+EOF

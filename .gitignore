@@ -1,0 +1,31 @@
+# Pinned upstream clone (see README) and the local environment
+/upstream/
+/.venv/
+__pycache__/
+.pytest_cache/
+/build.log
+
+# tt-metal JIT caches and runtime output
+.jitcache/
+.jitcache_*/
+generated/
+
+# Build trees
+build/
+build_gen/
+
+# Run logs (results/ keeps the summaries quoted in the docs)
+/logs/
+probes/*/logs/
+wormhole/logs/
+HANG_MARKER
+
+# Test vectors and large binaries
+vecs/
+*.npz
+*.bin
+*.elf
+*.gch
+
+# Local pool configuration: payout address and pool credentials
+miner/config.local.*

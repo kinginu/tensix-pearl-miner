@@ -1,0 +1,11 @@
+{
+  "pool": "herominers",
+  "host": "de.pearl.herominers.com",
+  "port": 1200,
+  "tls": true,
+  "wallet": "<your PRL payout address>",
+  "worker": "rig1",
+  "agent": "tensix-pearl-miner/1.1",
+  "proof_field": "plain_proof",
+  "jsonrpc": false
+}

@@ -1,0 +1,8 @@
+quantity,value,unit,source,source_url,fetch_date,note
+difficulty,69203426.58862625,node difficulty ratio (powLimit / target),WhatToMine coins.json,https://whattomine.com/coins.json,2026-12-05,"entry id 469, timestamp 1796454645 (2026-12-05 07:10 UTC)"
+block_reward,2117.365093425634,PRL,WhatToMine coins.json,https://whattomine.com/coins.json,2026-12-05,
+nethash,103063666070535238095,MAC/s,WhatToMine coins.json,https://whattomine.com/coins.json,2026-12-05,
+block_time,189.0,s,WhatToMine coins.json,https://whattomine.com/coins.json,2026-12-05,consensus target spacing is 194 s
+height,152827,,WhatToMine coins.json,https://whattomine.com/coins.json,2026-12-05,
+price,1.35,USD/PRL,HeroMiners pool API,https://pearl.herominers.com/api/stats,2026-12-05,pool.price.usd
+price_btc,0.00003001491382750342,BTC/PRL,WhatToMine coins.json,https://whattomine.com/coins.json,2026-12-05,exchange_rate

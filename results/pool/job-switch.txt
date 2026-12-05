@@ -1,0 +1,13 @@
+Pool mining before and after the faster job switches, 2026-12-04/05 (UTC), HeroMiners, share difficulty 2,097,152,
+4 Blackhole chips (2 x P300c). Effective rate = hash tiles fully processed x 256 x 4096 MAC / wall time, per chip
+from the miners' own logs, summed for the box.
+
+window                                                  hours  box T MAC/s  per chip T MAC/s               aiclk MHz            ASIC C
+before (previous release), 12-04 11:12-21:50            10.64  330.96       82.45 / 85.80 / 81.67 / 81.03  (868 / 900 / 850 / 850 at the end)  (70.8 / 75.1 / 69.4 / 74.4 at the end)
+faster switches only, 12-04 23:42-12-05 00:13             0.52  339.33       84.14 / 87.80 / 83.60 / 83.79  872 / 908 / 866 / 852  70.4 / 74.8 / 69.2 / 74.4
+faster switches + previous-job policy, 00:15-01:16       1.02  341.28       84.90 / 88.40 / 84.25 / 83.73  868 / 904 / 862 / 852  70.7 / 75.3 / 69.6 / 74.8
+
+Notify to the new job's first pass: 1.50 s -> 0.74 s per chip, at about 114 job switches per hour.
+Previous-job policy (miner/README.md, --policy-file): keep_same_height_s 40, prev_max_age 2; the pool counted every
+previous-job share as good (54 / 54 in the test, 65 / 65 in production up to this summary).
+Board input power in pool operation: 525-536 W per board (firmware INPUT_POWER), VCORE 123-125 W per chip.

@@ -1,0 +1,143 @@
+"""Shared miner pieces: protocol parameters, synthetic jobs, nonce placement, seeds, and the ctypes view of the C++ library."""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import struct
+import sys
+
+import numpy as np
+from blake3 import blake3
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MINER = os.path.dirname(HERE)                  # miner/
+ROOT = os.path.dirname(MINER)                  # repository root
+# Device architecture: blackhole/ or wormhole/ holds the device library and kernels (set by miner/pearl-miner)
+ARCH = os.environ.get("PEARL_ARCH", "blackhole")
+assert ARCH in ("blackhole", "wormhole"), f"PEARL_ARCH must be blackhole or wormhole, not {ARCH!r}"
+ARCH_DIR = os.path.join(ROOT, ARCH)
+KERNEL_DIR = os.path.join(ARCH_DIR, "kernels")
+DEFAULT_LIB = os.path.join(ARCH_DIR, "build", "libpbminer.so")
+sys.path.insert(0, os.path.join(ROOT, "golden"))
+import pearl_golden as pg  # noqa: E402
+
+R = 128
+K = 4160                    # committed k; the nonce lives in the k % r tail (columns 4096 .. 4159 of row 0)
+DPL = K - K % R             # 4096 accumulated columns
+NONCE_COL = DPL
+NONCE_LEN = 9               # 63-bit counter as 9 base-128 digits, each stored as digit - 64 in [-64, 63]
+CHIP_TAG = os.environ.get("PEARL_CHIP_TAG")   # multi-chip runs: one extra nonce byte (chip id) after the counter
+if CHIP_TAG is not None:
+    assert 0 <= int(CHIP_TAG) < 64
+    NONCE_LEN += 1
+# pool runs: per-process random bytes after the chip id, so a restarted miner never repeats a committed A
+NONCE_SALT = [(b & 127) - 64 for b in bytes.fromhex(os.environ.get("PEARL_NONCE_SALT", ""))]
+assert len(NONCE_SALT) <= 16
+NONCE_LEN += len(NONCE_SALT)
+# Worker cores per chip: Blackhole 11 x 10 with Tensix dispatch; Wormhole 8 x 8 with Ethernet dispatch (8 x 7 without)
+_WH_CORES = 64 if os.environ.get("PB_DISPATCH_ETH", "1") not in ("", "0") else 56
+NCORES = int(os.environ.get("PEARL_NCORES") or {"blackhole": 110, "wormhole": _WH_CORES}[ARCH])
+# Per-architecture device settings: chunks per A' transfer (Wormhole: 8, from its configuration sweep)
+DEV_DEFAULTS = {"blackhole": dict(G=4), "wormhole": dict(G=8)}[ARCH]
+CT = 3
+KGT = 16                    # K tiles per B' DRAM page (16 x 3 x 1088 = 52224 B)
+APT, RPS = 32, 5            # A' pages of 32 K tiles, odd row stride (as in the transcript grid)
+TILE_B = 1088
+CFG = pg.MiningConfig(k=K, r=R, rows=tuple(range(16)), cols=tuple(range(16)))
+HW = 256
+
+
+def n_for_panels(p: int) -> int:
+    return NCORES * CT * 32 * p
+
+
+def nonce_bytes(counter: int) -> np.ndarray:
+    assert 0 <= counter < 1 << 63
+    d = [((counter >> (7 * i)) & 127) - 64 for i in range(9)]
+    return np.array(d + ([int(CHIP_TAG)] if CHIP_TAG is not None else []) + NONCE_SALT, dtype=np.int8)
+
+
+def synthetic_header(run_seed: int, job: int, timestamp: int, nbits: int = 0x1D2FFFFF) -> bytes:
+    prev = blake3(b"tensix-pearl-miner synthetic prev" + struct.pack("<QQ", run_seed, job)).digest()
+    mroot = blake3(b"tensix-pearl-miner synthetic merkle" + struct.pack("<QQ", run_seed, job)).digest()
+    return pg.header_bytes(0x20000000, prev, mroot, timestamp, nbits)
+
+
+def share_nbits(hits_per_s: float, macs_per_s: float) -> int:
+    """Compact nbits whose share bound gives about hits_per_s at macs_per_s (hits per MAC = target / 2^256)."""
+    t = int((1 << 256) * hits_per_s / macs_per_s)
+    hi, _ = pg.nbits_bracketing(t * pg.difficulty_factor(CFG), pg.difficulty_factor(CFG))
+    return hi
+
+
+class Job:
+    """Everything fixed per header: job key, B commitment (B = 0), b_seed, and a reusable A buffer for hash_a."""
+
+    def __init__(self, header: bytes, m: int, n: int):
+        pg.check_consensus_params(CFG, m, n)
+        assert NONCE_COL + NONCE_LEN <= K
+        self.header, self.m, self.n = header, m, n
+        self.job_key = pg.job_key(header, CFG)
+        self.hash_b = blake3(bytes(n * K), key=self.job_key, max_threads=blake3.AUTO).digest()   # n*K is a multiple of 1024
+        self.bound_b = pg.bind_root(self.hash_b, n, pg.SEED_SALT_B)
+        self.b_seed = pg.b3(self.job_key + self.bound_b)
+        self.abuf = bytearray(m * K)   # committed A: zeros + nonce; m*K is a multiple of 1024
+
+    def nonce_seeds(self, counter: int):
+        """(hash_a, a_seed) for this nonce."""
+        nb = nonce_bytes(counter)
+        self.abuf[NONCE_COL:NONCE_COL + NONCE_LEN] = nb.tobytes()
+        hash_a = blake3(self.abuf, key=self.job_key, max_threads=blake3.AUTO).digest()
+        bound_a = pg.bind_root(hash_a, self.m, pg.SEED_SALT_A)
+        return hash_a, pg.b3(self.b_seed + bound_a)
+
+    def committed_a(self, counter: int) -> np.ndarray:
+        A = np.zeros((self.m, K), np.int8)
+        A[0, NONCE_COL:NONCE_COL + NONCE_LEN] = nonce_bytes(counter)
+        return A
+
+
+def load_lib(path: str) -> ctypes.CDLL:
+    lib = ctypes.CDLL(path)
+    P, U, I = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int
+    lib.pb_gen_a.argtypes = [P, U, U, U, U, U, P, P, I]
+    lib.pb_gen_b.argtypes = [P, U, U, U, U, U, P, P, I]
+    lib.pb_uniform_rows.argtypes = [P, ctypes.c_char, U, U, U, P]
+    lib.pb_pairs.argtypes = [P, ctypes.c_char, U, U, P]
+    lib.pb_enc_tiles.argtypes = [P, U, U, P]
+    for f in ("pb_gen_a", "pb_gen_b", "pb_uniform_rows", "pb_pairs", "pb_enc_tiles"):
+        getattr(lib, f).restype = I
+    return lib
+
+
+def ptr(a) -> ctypes.c_void_p:
+    if isinstance(a, (bytes, bytearray)):
+        return ctypes.cast(ctypes.c_char_p(bytes(a)), ctypes.c_void_p)
+    return ctypes.c_void_p(a.ctypes.data) if a is not None else None
+
+
+def a_tiles_bytes(m: int) -> int:
+    return (m // 32) * RPS * APT * TILE_B
+
+
+def b_tiles_bytes(n: int) -> int:
+    return (DPL // 32) * (n // 32) * TILE_B
+
+
+def decode_tiles(buf: np.ndarray, R_: int, C_: int) -> np.ndarray:
+    """bfp8_b tiles (row-major tile order) -> int values (exact for integers), for tests."""
+    t = buf.reshape(-1, TILE_B)
+    exp = t[:, :64].astype(np.int32)                       # tile, face*16 + row
+    dat = t[:, 64:].reshape(-1, 4, 16, 16)                 # tile, face, row, col
+    mag = (dat & 0x7F).astype(np.int64)
+    sgn = np.where(dat & 0x80, -1, 1)
+    e = exp.reshape(-1, 4, 16, 1) - 127
+    val = np.where(exp.reshape(-1, 4, 16, 1) == 0, 0, sgn * (mag * (2.0 ** (e - 6)))).astype(np.int64)
+    out = np.zeros((R_, C_), np.int64)
+    nt = C_ // 32
+    for ti in range(t.shape[0]):
+        rt, ct = divmod(ti, nt)
+        for f in range(4):
+            out[rt * 32 + (f // 2) * 16: rt * 32 + (f // 2) * 16 + 16, ct * 32 + (f % 2) * 16: ct * 32 + (f % 2) * 16 + 16] = val[ti, f]
+    return out

@@ -1,0 +1,5 @@
+T_base_hifi2 | fid 2 S 4 kt 512,2048 | ticks 287525,1141523 | cycles/tile-matmul 34.75 | cycles per device tile per chunk 139.0
+T_pcm_lofi_S7 | fid 1 S 7 kt 896,3584 | ticks 260594,1029361 | cycles/tile-matmul 17.87 | cycles per device tile per chunk 125.1
+T_lofi_S8 | fid 1 S 8 kt 512,2048 | ticks 150525,587757 | cycles/tile-matmul 17.79 | cycles per device tile per chunk 142.3
+T_base_hifi2_rep | fid 2 S 4 kt 512,2048 | ticks 287499,1141513 | cycles/tile-matmul 34.75 | cycles per device tile per chunk 139.0
+T_pcm_lofi_S7_rep | fid 1 S 7 kt 896,3584 | ticks 260633,1029358 | cycles/tile-matmul 17.87 | cycles per device tile per chunk 125.1

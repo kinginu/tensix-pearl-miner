@@ -1,0 +1,13 @@
+device,hashrate_ths,power_w,power_definition,algorithm,source,source_url,fetch_date,note
+RTX 5090,415.0,560,reported GPU power,PRL V3 int7,WhatToMine GPU table,https://whattomine.com/gpus,2026-12-04,"""415.00 Th/s Pearl · 560W"""
+RTX 5090,439.49,571,miner-reported board power,PRL V3 int7,krig-miner README,https://github.com/kryptex/krig-miner,2026-12-04,default memory clock
+RTX 5090,443.50,561,miner-reported board power,PRL V3 int7,krig-miner README,https://github.com/kryptex/krig-miner,2026-12-04,memory clock locked at 405 MHz
+RTX 4090,330.0,370,reported GPU power,PRL V3 int7,WhatToMine GPU table,https://whattomine.com/gpus,2026-12-04,"""330.00 Th/s Pearl · 370W"""
+RTX 4090,328.7,450,miner-reported board power,PRL V3 int7,krig-miner README,https://github.com/kryptex/krig-miner,2026-12-04,v1.8.1 at 405 MHz memory clock
+RTX 4090,235.0,,not stated,PRL V3 int7,open-pearl-miner README,https://github.com/minerjed/open-pearl-miner,2026-12-04,no power given
+RTX 3090,125.0,200,reported GPU power,PRL V3 int7,WhatToMine GPU table,https://whattomine.com/gpus,2026-12-04,"""125.00 Th/s Pearl · 200W"""
+RTX 3090,110.0,,not stated,PRL V3 int7,open-pearl-miner README,https://github.com/minerjed/open-pearl-miner,2026-12-04,no power given
+RTX 4070 Ti,142.0,190,reported GPU power,PRL V3 int7,WhatToMine GPU table,https://whattomine.com/gpus,2026-12-04,"""142.00 Th/s Pearl · 190W"""
+RTX 4070 Ti,168.5,256,miner-reported board power,PRL V3 int7,krig-miner README,https://github.com/kryptex/krig-miner,2026-12-04,v1.8.1 at 405 MHz memory clock
+RTX 4070,115.0,130,reported GPU power,PRL V3 int7,WhatToMine GPU table,https://whattomine.com/gpus,2026-12-04,"""115.00 Th/s Pearl · 130W"""
+RTX 4070,105.0,,not stated,PRL V3 int7,open-pearl-miner README,https://github.com/minerjed/open-pearl-miner,2026-12-04,no power given

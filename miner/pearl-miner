@@ -1,0 +1,75 @@
+#!/bin/bash
+# pearl-miner: the entry point of the miner, for Blackhole and Wormhole (./mine.sh drives it for a one-command start).
+#   build              configure and compile the device library of this host's architecture against $TT_METAL_HOME
+#   start [ARGS...]    supervisor + pool client + one miner per chip in the tmux session "pearl-miner"; ARGS go to
+#                      every per-chip miner (e.g. --check-every 2000)
+#   status             one-screen status
+#   stop               clean stop: miners drain and close their chips; never kills a process
+#   offline CHIP ARGS  the offline driver (py/miner.py: selftest, golden, timing, synthetic mining) on one chip
+# Environment: TT_METAL_HOME (required), PEARL_ARCH (blackhole or wormhole; default: detected), PEARL_POOL_CONFIG
+# (default miner/config.local.json), PEARL_CHIPS (default: every chip on the host), PEARL_LOGDIR (default logs/pool),
+# PEARL_PY (default .venv/bin/python).
+set -u
+. "$(dirname "$0")/env.sh"
+CFG=${PEARL_POOL_CONFIG:-$ROOT/miner/config.local.json}
+L=$PEARL_LOGDIR
+SESSION=${PEARL_TMUX_SESSION:-pearl-miner}
+cmd=${1:-help}; shift || true
+
+case "$cmd" in
+build)
+    need_tt_metal
+    B=$TT_METAL_HOME/build/lib/cmake S=$TT_METAL_HOME/build/share/cmake
+    echo "building the $ARCH device library"
+    cmake -S "$ROOT/$ARCH" -B "$ROOT/$ARCH/build" -G Ninja -DCMAKE_CXX_COMPILER="${CXX:-clang++-20}" \
+        -Dtt-metalium_DIR="$B/tt-metalium" -Dfmt_DIR="$B/fmt" -Dnlohmann_json_DIR="$S/nlohmann_json" \
+        -Dspdlog_DIR="$B/spdlog" -Dtt-logger_DIR="$B/tt-logger" -Dumd_DIR="$B/umd" &&
+        cmake --build "$ROOT/$ARCH/build" "$@"
+    ;;
+start)
+    [ -f "$CFG" ] || { echo "missing pool config $CFG (copy miner/config.example.json)"; exit 2; }
+    [ -f "$LIB" ] || { echo "missing $LIB (run: miner/pearl-miner build)"; exit 2; }
+    need_tt_metal
+    CHIPS=${PEARL_CHIPS:-$(all_chips | tr '\n' ' ')}
+    tmux has-session -t "$SESSION" 2>/dev/null && { echo "tmux session $SESSION already exists"; exit 1; }
+    for f in HALT THERMAL_HALT; do
+        [ -e "$L/$f" ] && { echo "$L/$f exists: $(tail -1 "$L/$f"); remove it after diagnosis"; exit 3; }
+    done
+    mkdir -p "$L"; rm -f "$L/SUPERVISOR_STOP"
+    echo "$(date -u +%FT%TZ) start arch $ARCH rev $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) chips $CHIPS args $*" >> "$L/events.log"
+    # shellcheck disable=SC2086
+    tmux new-session -d -s "$SESSION" \
+        "$(printf '%q ' "$PY" "$ROOT/miner/py/supervisor.py" --config "$CFG" --root "$ROOT" --python "$PY" --logdir "$L") --chips $CHIPS ${PEARL_SUP_ARGS:-} -- $*; echo supervisor exited; sleep 3600"
+    echo "started tmux session $SESSION (attach: tmux attach -t $SESSION; status: miner/pearl-miner status)"
+    ;;
+status)
+    "$PY" "$ROOT/miner/py/status.py" "$L" "$CFG"
+    ;;
+stop)
+    touch "$L/SUPERVISOR_STOP"
+    echo "$(date -u +%FT%TZ) stop" >> "$L/events.log"
+    pat="$ROOT/miner/py/(supervisor|pool_miner|pool_client).py"
+    for _ in $(seq 1 180); do
+        pgrep -f "$pat" >/dev/null || break
+        sleep 5
+    done
+    left=$(pgrep -af "$pat")
+    if [ -n "$left" ]; then echo "still running after 15 min (not killed):"; echo "$left"; exit 1; fi
+    tmux kill-session -t "$SESSION" 2>/dev/null
+    echo "stopped; device holders now:"; fuser -v /dev/tenstorrent/* 2>&1 | tail -n +2
+    ;;
+offline)
+    need_tt_metal
+    CHIP=${1:?usage: pearl-miner offline CHIP ARGS...}; shift
+    device_busy "$CHIP" || exit 99
+    chip_env "$CHIP"
+    export TT_METAL_CACHE=${PEARL_JIT_CACHE:-$ROOT/.jitcache}/offline-chip$CHIP
+    export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-4}
+    # SIGINT only on timeout: the driver exits with rc 124 on a device hang; reset the board pair before reopening.
+    timeout -s INT "${TMO:-900}" "$PY" "$ROOT/miner/py/miner.py" --lib "$LIB" "$@"
+    ;;
+*)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    [ "$cmd" = help ] || exit 2
+    ;;
+esac

@@ -1,0 +1,101 @@
+run logs/s1_chip2
+chip cores  wall_s jobs passes  effTMAC/s (valid)  shares rep ver acc gold   exp  share-implied   ctrl_bad checks   aiclk  W(vcore)    A    mV   Tmax  TMAC/J  miner_cores
+   2   110   120.5    1    496    93.35 ( 92.79)    34   34   34   34   39.5    80.4 +- 13.8  0/4     5/5      945   124.5    183  684  50.6   0.750  1.47
+BOX: sum of per-chip effective 93.35 T MAC/s; strict (all tiles / first start to last record, 120 s) 93.35; shares accepted 34 of 34 verified (34 reported); sum of chip VCORE power 124.5 W -> 0.750 T MAC/J (VCORE rail only)
+HOST: mean CPU busy 1.99 of 16 logical CPUs; MemAvailable min 214.0 GiB (before the run 223.3 GiB); load avg max 2.9
+
+run logs/s5_chip2_cool
+chip cores  wall_s jobs passes  effTMAC/s (valid)  shares rep ver acc gold   exp  share-implied   ctrl_bad checks   aiclk  W(vcore)    A    mV   Tmax  TMAC/J  miner_cores
+   2   110   120.7    1    486    91.34 ( 90.78)    35   35   35   35   38.7    82.7 +- 14.0  0/4     5/5      924   124.8    183  684  55.9   0.732  1.47
+BOX: sum of per-chip effective 91.34 T MAC/s; strict (all tiles / first start to last record, 121 s) 91.34; shares accepted 35 of 35 verified (35 reported); sum of chip VCORE power 124.8 W -> 0.732 T MAC/J (VCORE rail only)
+HOST: mean CPU busy 1.86 of 16 logical CPUs; MemAvailable min 214.3 GiB (before the run 223.4 GiB); load avg max 2.1
+
+run logs/g_11x10
+chip cores  wall_s jobs passes  effTMAC/s (valid)  shares rep ver acc gold   exp  share-implied   ctrl_bad checks   aiclk  W(vcore)    A    mV   Tmax  TMAC/J  miner_cores
+   2   110   120.5    1    465    87.49 ( 86.93)    37   37   37   37   37.0    87.5 +- 14.4  0/4     5/5      886   124.7    183  685  65.0   0.702  1.47
+BOX: sum of per-chip effective 87.49 T MAC/s; strict (all tiles / first start to last record, 121 s) 87.49; shares accepted 37 of 37 verified (37 reported); sum of chip VCORE power 124.7 W -> 0.702 T MAC/J (VCORE rail only)
+HOST: mean CPU busy 1.92 of 16 logical CPUs; MemAvailable min 214.2 GiB (before the run 223.0 GiB); load avg max 2.5
+
+run logs/s2_chip23
+chip cores  wall_s jobs passes  effTMAC/s (valid)  shares rep ver acc gold   exp  share-implied   ctrl_bad checks   aiclk  W(vcore)    A    mV   Tmax  TMAC/J  miner_cores
+   2   110   300.6    2   1212    91.42 ( 90.97)   100  100  100  100   96.4    94.8 +-  9.5  0/10   13/13     925   124.6    183  685  57.9   0.734  1.48
+   3   110   300.7    2   1187    89.51 ( 89.06)    96   96   96   96   94.5    91.0 +-  9.3  0/10   12/12     906   124.0    182  685  63.2   0.722  1.47
+BOX: sum of per-chip effective 180.93 T MAC/s; strict (all tiles / first start to last record, 323 s) 168.28; shares accepted 196 of 196 verified (196 reported); sum of chip VCORE power 248.6 W -> 0.728 T MAC/J (VCORE rail only)
+HOST: mean CPU busy 3.77 of 16 logical CPUs; MemAvailable min 205.6 GiB (before the run 223.3 GiB); load avg max 4.2
+ALL-CHIPS WINDOW 268 s (from the last chip's start + 10 s to the first chip's last record): 181.29 T MAC/s (passes completed in the window / window)
+
+run logs/s3_all4  (CUT SHORT: evaluated up to each chip's last flushed pass record)
+chip cores  wall_s jobs passes  effTMAC/s (valid)  shares rep ver acc gold   exp  share-implied   ctrl_bad checks   aiclk  W(vcore)    A    mV   Tmax  TMAC/J  miner_cores
+   0   110   802.6    5   3055    86.32 ( 85.98)   261  261  261  261  243.1    92.7 +-  5.7  0/27   31/31     878   124.0    178  701  73.5   0.696  nan
+   1   110   797.9    5   3162    89.87 ( 89.56)   266  258  258  258  251.6    95.0 +-  5.8  0/26   31/31     914   123.7    181  686  78.2   0.726  nan
+   2   110   767.6    5   2902    85.74 ( 85.39)   240  240  240  240  230.9    89.1 +-  5.8  0/24   29/29     872   124.1    182  686  72.6   0.691  nan
+   3   110   737.3    4   2758    84.83 ( 84.59)   242  242  242  242  219.5    93.5 +-  6.0  0/25   29/29     861   124.1    182  685  77.5   0.684  nan
+BOX: sum of per-chip effective 346.76 T MAC/s; strict (all tiles / first start to last record, 819 s) 328.91; shares accepted 1001 of 1001 verified (1009 reported); sum of chip VCORE power 496.0 W -> 0.699 T MAC/J (VCORE rail only)
+HOST: mean CPU busy 8.22 of 16 logical CPUs; MemAvailable min 187.4 GiB (before the run 223.2 GiB); load avg max 11.9
+ALL-CHIPS WINDOW 727 s (from the last chip's start + 10 s to the first chip's last record): 346.42 T MAC/s (passes completed in the window / window)
+
+run logs/s4_all4
+chip cores  wall_s jobs passes  effTMAC/s (valid)  shares rep ver acc gold   exp  share-implied   ctrl_bad checks   aiclk  W(vcore)    A    mV   Tmax  TMAC/J  miner_cores
+   0   110   960.7    6   3661    86.42 ( 85.99)   303  303  303  303  291.3    89.9 +-  5.2  0/31   37/37     882   123.8    177  702  71.7   0.698  1.71
+   1   110   960.7    6   3829    90.38 ( 90.00)   292  292  292  292  304.7    86.6 +-  5.1  0/30   39/39     922   123.7    181  687  76.2   0.731  1.74
+   2   110   960.7    6   3655    86.28 ( 85.85)   336  336  336  336  290.8    99.7 +-  5.4  0/34   37/37     880   124.0    182  686  70.7   0.696  1.70
+   3   110   960.6    6   3600    84.98 ( 84.58)   264  264  264  264  286.5    78.3 +-  4.8  0/27   36/36     869   123.8    182  685  75.9   0.686  1.68
+BOX: sum of per-chip effective 348.06 T MAC/s; strict (all tiles / first start to last record, 1021 s) 327.46; shares accepted 1195 of 1195 verified (1195 reported); sum of chip VCORE power 495.3 W -> 0.703 T MAC/J (VCORE rail only)
+HOST: mean CPU busy 12.47 of 16 logical CPUs; MemAvailable min 187.0 GiB (before the run 222.9 GiB); load avg max 35.6
+ALL-CHIPS WINDOW 890 s (from the last chip's start + 10 s to the first chip's last record): 348.18 T MAC/s (passes completed in the window / window)
+BOARD INPUT POWER (firmware INPUT_POWER, 10 Hz, 8902 samples): board_A_W mean 523 W max 606; board_B_W mean 531 W max 601; total mean 1054 W max 1156 -> 0.330 T MAC/J at the boards' 12 V input
+
+== grid sweep (chip 2)
+   2   110   120.5    1    465    87.49 ( 86.93)    37   37   37   37   37.0    87.5 +- 14.4  0/4     5/5      886   124.7    183  685  65.0   0.702  1.47
+   2    88   120.5    1    551    82.92 ( 82.47)    32   32   32   32   35.1    75.7 +- 13.4  0/4     6/6     1037   125.0    180  697  61.5   0.663  1.53
+   2    66   120.4    1    636    71.89 ( 71.67)    32   32   32   32   30.4    75.8 +- 13.4  0/4     7/7     1191   124.6    171  730  59.4   0.577  1.60
+   2    44   120.4    1    721    54.31 ( 54.09)    27   27   27   27   22.9    63.9 +- 12.3  0/3     8/8     1340   123.9    157  792  58.9   0.439  1.67
+   2    33   120.4    1    728    41.12 ( 40.95)    23   23   23   23   17.4    54.4 +- 11.3  0/3     8/8     1350   104.6    132  800  56.4   0.393  1.67
+   2    22   120.4    1    729    27.45 ( 27.34)     7    7    7    7   11.6    16.6 +-  6.3  0/1     8/8     1350    82.8    104  805  52.8   0.331  1.66
+
+== power model
+run              chip cores  aiclk    mV  W(vcore)  Tmax  T MAC/s  per core-GHz  T MAC/J
+g_11x10             2   110    886   685    124.7  65.0    87.49    0.8977   0.702
+g_11x2              2    22   1350   805     82.8  52.8    27.45    0.9244   0.331
+g_11x3              2    33   1350   800    104.6  56.4    41.12    0.9232   0.393
+g_11x4              2    44   1340   792    123.9  58.9    54.31    0.9213   0.439
+g_11x6              2    66   1191   730    124.6  59.4    71.89    0.9144   0.577
+g_11x8              2    88   1037   697    125.0  61.5    82.92    0.9086   0.663
+s1_chip2            2   110    945   684    124.5  50.6    93.35    0.8984   0.750
+s5_chip2_cool       2   110    924   684    124.8  55.9    91.34    0.8986   0.732
+s2_chip23           2   110    925   685    124.6  57.9    91.42    0.8982   0.734
+s2_chip23           3   110    906   685    124.0  63.2    89.51    0.8978   0.722
+s4_all4             0   110    882   702    123.8  71.7    86.42    0.8903   0.698
+s4_all4             1   110    922   687    123.7  76.2    90.38    0.8909   0.731
+s4_all4             2   110    880   686    124.0  70.7    86.28    0.8911   0.696
+s4_all4             3   110    869   685    123.8  75.9    84.98    0.8891   0.686
+fit P = 1.8648 mW/(core MHz V^2) * cores f V^2 + 79.7 W/V^2 * V^2; rms 3.1 W (per active core at 1350 MHz / 0.80 V: 1.61 W; rest at 0.80 V: 51 W)
+vcore vs aiclk: linear interpolation of the measured points, flat below the lowest measured clock
+full 110-core grid, model: aiclk  vcore  W(vcore)  T MAC/s  T MAC/J
+     500   685       86     49.7   0.580
+     600   685       95     59.6   0.626
+     700   685      105     69.5   0.663
+     800   685      114     79.5   0.694
+     886   685      123     88.0   0.718
+     950   685      129     94.4   0.733
+    1037   697      142    103.0   0.724
+    1191   730      173    118.3   0.686
+    1350   805      231    134.1   0.580
+
+== board input power during chip 2 runs
+g_11x10      board_A_W  240.2 W  board_B_W  392.3 W  total   632.5 W  (before: 250 / 257 / 507)  chip2 VCORE 124.7 W
+g_11x2       board_A_W  233.5 W  board_B_W  315.7 W  total   549.1 W  (before: 234 / 304 / 538)  chip2 VCORE 82.8 W
+g_11x3       board_A_W  234.0 W  board_B_W  346.3 W  total   580.4 W  (before: 235 / 323 / 557)  chip2 VCORE 104.6 W
+g_11x4       board_A_W  234.7 W  board_B_W  375.3 W  total   610.0 W  (before: 235 / 327 / 562)  chip2 VCORE 123.8 W
+g_11x6       board_A_W  235.6 W  board_B_W  382.2 W  total   617.7 W  (before: 237 / 331 / 567)  chip2 VCORE 124.6 W
+g_11x8       board_A_W  237.2 W  board_B_W  387.3 W  total   624.5 W  (before: 239 / 334 / 573)  chip2 VCORE 125.0 W
+s5_chip2_cool board_A_W  231.0 W  board_B_W  384.2 W  total   615.2 W  (before: 231 / 239 / 469)  chip2 VCORE 124.8 W
+f_hifi2      board_A_W  232.6 W  board_B_W  385.4 W  total   618.0 W  (before: 233 / 244 / 477)  chip2 VCORE 124.3 W
+f_lofi       board_A_W  233.1 W  board_B_W  391.1 W  total   624.2 W  (before: 233 / 324 / 557)  chip2 VCORE 124.9 W
+f_lofi_k7    board_A_W  233.3 W  board_B_W  388.1 W  total   621.4 W  (before: 234 / 330 / 564)  chip2 VCORE 124.6 W
+
+== fidelity power test (chip 2; LoFi rows produce wrong hashes by construction)
+run        fid   KREP  passes  aiclk   mV   W(vcore)   A   Tmax  pass_ms  chunks/s(chip)  Ksteps/s(chip)  MVMUL/s(chip)  cyc/Kstep  cyc/tile-chunk  pJ/MVMUL  chunk-rate vs first
+f_hifi2    HiFi2    4    535    916   684    124.7    183  57.3    248.6       0.696 G       2.783 G       0.089 T     36.22       144.9   1400.5 pJ   1.000
+f_lofi     LoFi     4    895   1141   718    125.2    175  57.8    189.3       0.914 G       3.655 G       0.058 T     34.34       137.4   2140.5 pJ   1.313
+f_lofi_k7  LoFi     7    635    848   685    125.1    183  58.2    256.9       0.674 G       4.715 G       0.075 T     19.79       138.5   1658.0 pJ   0.968

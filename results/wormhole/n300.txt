@@ -1,0 +1,26 @@
+Wormhole n300, 2026-12-05 (UTC), offline timing mode (m 16384, 32 panels), one process per chip, Ethernet dispatch
+(8 x 8 = 64 worker cores on both chips). Firmware telemetry through UMD; W is the firmware TDP reading (core rail).
+Firmware limits on every chip: TDP 85 W, TDC 160 A, throttle 75 C, aiclk max 1000 MHz.
+
+run                     T MAC/s  aiclk MHz  W     A    mV   ASIC C  T MAC/J
+L chip alone            27.83    618        85.5  109  780  45.6    0.326
+R chip alone            29.45    666        85.0  111  770  44.3    0.346
+L + R together: L       27.83    623        84.9  109  779  45.7    0.328
+L + R together: R       29.48    665        84.9  110  770  44.1    0.347
+one board (L + R)       57.31
+
+Core-count sweep, L chip, Tensix dispatch (8 x 7 = 56 workers maximum), 150 s each:
+
+grid   cores  T MAC/s  MHz  W     A    mV   ASIC C  T MAC/J
+8 x 7  56     26.49    628  85.0  110  775  44.7    0.312
+8 x 6  48     26.19    721  85.0  110  775  45.2    0.308
+8 x 5  40     25.45    838  85.0  110  777  43.1    0.299
+8 x 4  32     22.08    909  85.0  105  813  38.2    0.260
+8 x 3  24     17.87    981  84.8   98  867  45.0    0.211
+8 x 2  16     12.00    985  65.1   75  875  43.9    0.184
+
+Power fit over the six points (rms 1.5 W): P = 2.96 mW/(core MHz V^2) x cores x f x V^2 + 40.4 W/V^2 x V^2.
+
+Exactness: golden mode (every hash tile of 3 nonces vs the reference model, m 512, 3 panels) gives 0 bad tiles and
+equal hit lists on the L chip and on the R chip with Ethernet dispatch, and with every configuration listed in
+wormhole/README.md. Board input power was not measured.

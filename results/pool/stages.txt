@@ -1,0 +1,6 @@
+Pool stages, 2026-12-03 (UTC), HeroMiners, share difficulty 2,097,152. Printed by miner/py/stage_summary.py.
+
+run                                              chips  wall    accepted/rejected/pool-stale  dropped locally  effective T MAC/s (per chip)          completeness checks
+stage 1, 06:21-06:45 (chip 2 only)               1      24 min  20 / 0 / 0                    0                86.0 (87.5 incl. stale passes)         112 / 112 equal
+stage 2, 06:48-07:20 (per-chip B', eager check)  4      31 min  61 / 0 / 0                    3                311.3 (77.6 / 80.9 / 76.7 / 76.2)      131 / 131 equal
+final code, 07:31-07:36 (shared B', lazy check)  4      5 min   18 / 0 / 0                    0                342.7 (84.7 / 89.2 / 85.0 / 83.8)      -

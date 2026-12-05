@@ -1,0 +1,94 @@
+"""Host-side tests that need no Tenstorrent device: imports, pool target encoding, nonce layout, supervisor CLI.
+
+Run from the repository root: .venv/bin/python -m pytest -q miner/tests
+"""
+
+import importlib
+import os
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PY = os.path.join(os.path.dirname(HERE), "py")
+sys.path.insert(0, PY)
+
+MODULES = ["pbcommon", "miner", "workers", "summarize", "rlog", "bshare", "share_worker", "pool_client", "pool_miner",
+           "supervisor"]
+
+
+@pytest.mark.parametrize("name", MODULES)
+def test_import(name, monkeypatch):
+    if name == "summarize":
+        pytest.skip("summarize.py is a script that reads a log directory at import")
+    monkeypatch.setattr(sys, "argv", [name])
+    importlib.import_module(name)
+
+
+def test_observed_pool_target_round_trips():
+    import pool_client as pc
+    # Share target observed at pool difficulty 2^21: floor(0xFFFF * 2^208 / 2^21) = 0x7fff8 << 184.
+    t = 0x7FFF8 << 184
+    assert t == (0xFFFF << 208) // (1 << 21)
+    nb = pc.target_to_nbits_floor(t)
+    assert nb == 0x1A07FFF8
+    assert pc.nbits_to_target(nb) == t
+
+
+@pytest.mark.parametrize("t", [1, 0xFF, 0x800000, (1 << 255) + 12345, (1 << 256) - 1])
+def test_nbits_floor_never_exceeds_target(t):
+    import pool_client as pc
+    nb = pc.target_to_nbits_floor(t)
+    assert 0 < pc.nbits_to_target(nb) <= t
+
+
+def test_job_parsing_rejects_bad_header():
+    import pool_client as pc
+    ok = dict(job_id="00000001_2097152", header="00" * 76, target=f"{0x7FFF8 << 184:064x}", height=1, cert_version=3)
+    assert pc.Job(1, ok).nbits == 0x1A07FFF8
+    with pytest.raises(ValueError):
+        pc.Job(2, dict(ok, header="00" * 75))
+
+
+def test_nonce_bytes_fit_signal_range():
+    import pbcommon as pbc
+    for c in (0, 1, 127, 128, (1 << 63) - 1):
+        nb = pbc.nonce_bytes(c)
+        assert nb.dtype == np.int8 and nb.min() >= -64 and nb.max() <= 63
+        assert pbc.NONCE_COL + len(nb) <= pbc.K
+    assert pbc.DPL == 4096 and pbc.NONCE_COL == pbc.DPL   # the nonce sits in the committed, never-accumulated tail
+
+
+def test_supervisor_help_runs():
+    r = subprocess.run([sys.executable, os.path.join(PY, "supervisor.py"), "--help"], capture_output=True, text=True)
+    assert r.returncode == 0 and "--allow-holder" in r.stdout
+
+
+@pytest.mark.parametrize("arch,ncores,g", [("blackhole", 110, 4), ("wormhole", 64, 8)])
+def test_architecture_selection(arch, ncores, g):
+    """PEARL_ARCH picks the device directory, the core count and the device defaults (fresh interpreter per arch)."""
+    code = ("import pbcommon as p, os; "
+            "print(p.ARCH, p.NCORES, p.DEV_DEFAULTS['G'], os.path.relpath(p.KERNEL_DIR, p.ROOT), os.path.relpath(p.DEFAULT_LIB, p.ROOT))")
+    env = dict(os.environ, PEARL_ARCH=arch)
+    env.pop("PEARL_NCORES", None)
+    env.pop("PB_DISPATCH_ETH", None)
+    r = subprocess.run([sys.executable, "-c", code], cwd=PY, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split() == [arch, str(ncores), str(g), f"{arch}/kernels", f"{arch}/build/libpbminer.so"]
+    assert os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(HERE)), arch, "kernels"))
+
+
+def test_supervisor_board_devices(tmp_path):
+    """Wormhole boards are numbered in PCI address order; chips 2b and 2b+1 share /dev/tenstorrent of board b."""
+    for i, slot in enumerate(["0000:c1:00.0", "0000:01:00.0", "0000:41:00.0", "0000:42:00.0"]):
+        d = tmp_path / f"tenstorrent!{i}" / "device"
+        d.mkdir(parents=True)
+        (d / "uevent").write_text(f"PCI_SLOT_NAME={slot}\n")
+    code = "import supervisor as s; print(s.devs(), s.pair_devs(0), s.pair_devs(2), s.pair_devs(6))"
+    for arch, want in (("wormhole", "[1, 2, 3, 0] [1] [2] [0]"), ("blackhole", "[1, 2, 3, 0] [0, 1] [2, 3] [6, 7]")):
+        env = dict(os.environ, PEARL_ARCH=arch, PEARL_SYSFS=str(tmp_path))
+        r = subprocess.run([sys.executable, "-c", code], cwd=PY, env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        assert r.stdout.strip() == want

@@ -1,0 +1,123 @@
+# Measured results
+
+Blackhole numbers were measured in 2026-11/12 on one host with two Tenstorrent P300c boards (four Blackhole ASICs, a QuietBox; firmware bundle 19.15.0.0, KMD 2.11.0, 16-thread x86 host CPU, about 250 GB RAM), Wormhole numbers on n300 boards (section 7), unless marked estimated or modelled. Hashrate is in MAC/s: one Pearl "hash" is one int7 x int7 multiply-accumulate (PROTOCOL.md section 20), so 1 TH/s = 10^12 MAC/s. "Effective" rates count hash tiles fully processed x 256 x 4096 MAC divided by wall time, including job switches, share checks and every other overhead. The files behind each table are in `results/`.
+
+## 1. Headline
+
+| quantity | value | conditions | file |
+|---|---:|---|---|
+| burst rate, one chip, 1350 MHz | **137.4 TH/s** | GEMM + transcript + BLAKE3, steady state of ~10 ms launches (below the power-limit time constant), k = 4160 | `results/transcript/grid_timing.log` |
+| transcript + hashing overhead | **+1.2 %** (k 4160), +0.5 % (k 16448) | vs the same exact GEMM without transcript | same |
+| sustained, one chip alone | **92.3 TH/s** | 12 min offline mining, 4 jobs, aiclk 932 MHz mean, 124.9 W VCORE, ASIC at most 55 C | `results/single-chip/summary-12min.txt` |
+| sustained, 4 chips | **348.1 TH/s** (85.0-90.4 per chip) | 16 min offline mining, 6 jobs per chip, ASICs 71-76 C | `results/multi-chip/summaries.txt` (s4_all4) |
+| sustained, 4 chips, on a pool | **341.3 TH/s** (83.7-88.4 per chip) | 1.02 h on HeroMiners after the faster job switches and the previous-job policy (miner/README.md) | `results/pool/job-switch.txt` |
+| sustained, 4 chips, on a pool, long run | **328.8 TH/s** | 23 h 48 min on HeroMiners with the previous job-switch code, a new job every ~31 s | `results/pool/pool-run-24h.txt` |
+| pool shares | **3,172 accepted of 3,175 submitted**; 0 rejected as invalid, 1 rejected as stale, 2 unanswered | the 23 h 48 min run | same |
+| VCORE power per chip | 123.7-124.9 W | the per-ASIC TDP limit is 125 W | |
+| board input power, 4 chips | **1,054 W** mean (1,156 W max) | firmware INPUT_POWER of both boards, 10 Hz | `results/multi-chip/summaries.txt` |
+| efficiency, core rail | **0.70 TH/s per W** (4-chip box), 0.74 (one chip alone, cooler) | VCORE telemetry only | |
+| efficiency, board input | **0.33 TH/s per W** offline, 0.32 on the pool | 348.1 / 1,054 W and 341.3 / 1,054 W; host not included | |
+| Wormhole n300 board, both chips | **57.3 TH/s** | offline timing mode, 150 s; 85 W per chip (section 7) | `results/wormhole/n300.txt` |
+
+Power definitions. *VCORE* is the KMD hwmon `power1_input`, the core-rail power the firmware throttles against (TDP). *Board input* is the firmware INPUT_POWER reading of each P300c board's 12 V input, logged at 10 Hz by a separate reader; it includes both ASICs, memory and board losses. Neither includes the host. No wall meter was available, so host power was not measured.
+
+## 2. Exactness (silicon)
+
+| test | scope | result | file |
+|---|---|---|---|
+| bf16/bfp8 x bf16/bfp8, fp32 DST, HiFi2, [-63, 63], one core | K 32..4096, 5 data patterns, 225 runs | 0 mismatches | (probe sweep) |
+| same, full chip | 8192 x 2048 x 8192, every output element | 0 / 67.1 M | `results/exact-matmul/p4.log` |
+| controls: [-127, 127] at HiFi2/HiFi4, LoFi at [-63, 63], A perturbed by one | | all fail as predicted (perturbation: exactly one output row) | same |
+| transcript, one core, vs reference model | k 4160 .. 65536, CT 1..3, 3 operand format pairs | jackpots, hashes and hit lists all equal | `results/transcript/` |
+| transcript, full chip | k 4160 (m 8192, n 10560) and k 16448 | 0 / 337,920 and 0 / 225,280 hash tiles wrong; hit lists equal | `results/transcript/grid.log` |
+| miner golden mode | 3 shapes x 3 nonces, both slots, paced and unpaced panel loads | 0 bad of 31,680 / 42,240 / 63,360 tiles per nonce | (offline driver) |
+| 12 min offline run | every device share | 256 / 256 accepted by the official verifier; 118 / 118 completeness checks equal (9.97 M tiles recomputed, 0 missing, 0 extra); 26 / 26 wrong-nonce and 26 / 26 perturbed-header controls rejected | `results/single-chip/summary-12min.txt` |
+| 16 min, 4 chips | every device share | 1,195 / 1,195 verified; 149 / 149 completeness checks equal | `results/multi-chip/summaries.txt` |
+| 23 h 48 min pool run | every device share | 3,228 / 3,228 verified locally before submission; 163 / 163 controls rejected; 874 / 874 completeness checks equal over the whole pool deployment | `results/pool/pool-run-24h.txt` |
+
+## 3. Speed breakdown, one chip
+
+| quantity | TH/s | note |
+|---|---:|---|
+| exact GEMM only, 1350 MHz, steady | 139.0 | 35.0 cycles per 32x32x32 tile-matmul per core |
+| + SFPU transcript | 137.9 | |
+| + BLAKE3 and hit records (full) | 137.4 | 35.42 cycles per tile-matmul; 1.249 TH/s per core |
+| same cycles at the sustained 932 MHz (estimated) | 94.9 | -31 %: power limit |
+| offline miner timing mode, paced panel loads | 94.9 | 36.24 cycles per tile-matmul |
+| 12 min mining, median pass interval | 92.5 | includes check passes and side processes |
+| **12 min mining, effective (all tiles / wall)** | **92.3** | job setup 0.48 % of wall; device idle between passes 10 us |
+
+Peak for reference (estimated from 16 cycles per fidelity phase per tile): HiFi2 = 1024 MAC/cycle/core = 1.38 TH/s per core at 1350 MHz, 152 TH/s for 110 cores. The full transcript run reaches 90 % of it per core.
+
+## 4. Multi-chip
+
+| run | chips | wall | TH/s (sum of per-chip) | shares verified | VCORE W (sum) | board input W | TH/s per W (VCORE / board) |
+|---|---:|---:|---:|---|---:|---:|---|
+| one chip, 51 C start | 1 | 2 min | 93.35 | 34 / 34 | 124.5 | | 0.750 / - |
+| one chip, after a warm run | 1 | 2 min | 87.49 | 37 / 37 | 124.7 | 632 (both boards; one chip loaded) | 0.702 / - |
+| two chips, one board | 2 | 5 min | 180.9 | 196 / 196 | 248.6 | not logged | 0.728 / - |
+| **four chips** | 4 | 16 min | **348.1** | **1,195 / 1,195** | 495.3 | **1,054** | 0.703 / **0.330** |
+| four chips (cut short by a host power loss) | 4 | 13.7 min | 346.8 | 1,001 / 1,001 | 496.0 | not logged | 0.699 / - |
+
+Each ASIC sits at its own 125 W VCORE limit; neighbours change only the temperature. Clock at 125 W fell from 945 MHz at 51 C to 870-920 MHz at 71-78 C (leakage), which is the whole 93 -> 85-90 TH/s per-chip difference. Idle boards read about 230-250 W each; one chip at 125 W VCORE adds about 145 W of board input. The board inputs averaged 523 and 531 W against the firmware's 550 W `board_power_limit`: close, but it did not bind.
+
+Host load in the 4-chip run: 1.7 cores per miner process; RAM in use rose by 36 GB.
+
+## 5. Pool operation
+
+| stage | chips | wall | accepted / rejected / pool-stale | effective TH/s |
+|---|---:|---:|---|---:|
+| first pool test | 1 | 24 min | 20 / 0 / 0 | 86.0 |
+| per-chip B' generation | 4 | 31 min | 61 / 0 / 0 | 311.3 |
+| shared B', lazy checker (final code) | 4 | 5 min | 18 / 0 / 0 | 342.7 |
+| shared B', continuous | 4 | **23 h 48 min** | **3,172 / 0 / 1** (+ 2 unanswered) | **328.8** |
+| same code, 10.6 h window | 4 | 10.6 h | | 331.0 |
+| notify-driven job switch | 4 | 0.5 h | | 339.3 |
+| notify-driven job switch + previous-job policy (current) | 4 | 1.0 h | | **341.3** |
+
+The pool (HeroMiners, PPS+, 1 % fee) issues a new header about every 31-35 s with a static share difficulty of 2^21 (one share per 2^53 MAC). In the 23 h 48 min run each new header cost a drain of two in-flight passes and a new B' (1.4 s with four chips sharing one B'); the current code starts B' at notify and re-checks the job before queuing each pass (0.74 s per switch), and the previous-job policy follows every second same-height refresh (+1.35 % per chip). Over the 23 h 48 min run, job setup took 2.4-2.5 % of each chip's time and 1.7 % of passes finished after their job had changed. Median submit-to-accept latency was 0.16 s; one connection for the whole run. Pool client: 0.7 % of a core and 40 MB; share check per share: 50 ms proof build and 3 ms verify in a side process.
+
+## 6. Power model
+
+Fit over 14 operating points (6 grid sizes, 1-4 chips, 51-78 C), rms 3.1 W:
+
+    P_VCORE = 1.86 mW/(core MHz V^2) x cores x f x V^2 + 79.7 W/V^2 x V^2
+
+About 1.6 W per active core at 1350 MHz / 0.80 V plus 37 W at 685 mV (51 W at 0.80 V) independent of the core count. Vcore follows the firmware V/F curve with a floor of about 685 mV below roughly 950 MHz.
+
+| aiclk MHz | vcore mV | W (VCORE) | TH/s | TH/s per W | |
+|---:|---:|---:|---:|---:|---|
+| 600 | 685 | 95 | 60 | 0.63 | model |
+| 800 | 685 | 114 | 80 | 0.69 | model |
+| 886-945 | 685 | 124-125 | 87-93 | 0.70-0.75 | **measured, at the 125 W cap** |
+| 1037 | 697 | 142 | 103 | 0.72 | model |
+| 1191 | 730 | 173 | 118 | 0.69 | model |
+| 1350 | 805 | ~230 | 134 | 0.58 | model |
+
+The operating point at the cap is already at the efficiency optimum. A higher TDP would raise throughput but not efficiency, and the 550 W board limit would bind first (two chips at ~230 W each plus the board's own draw).
+
+Temperature: at the cap each +1 C of ASIC temperature lowers the clock by 3.6-5.6 MHz and the rate by 0.36-0.63 T MAC/s per chip (0.42-0.76 %), about 1.9 T MAC/s per C for the box (10-minute blocks of the pool run, 70-77 C). The test box's liquid loop already ran its pump and radiator fans at 100 %.
+
+## 7. Wormhole (n300)
+
+Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-12-02 and 2026-12-05. File: `results/wormhole/n300.txt`.
+
+| quantity | result |
+|---|---|
+| exactness, one core, bf16 and bfp8, HiFi2, [-63, 63] | exact (150 runs), controls fail as on Blackhole |
+| transcript, one core, vs reference model | all exact (k 4160 .. 65536, CT 1..3, T1 and T2 schemes) |
+| transcript overhead, one core | +0.2 % |
+| BLAKE3 per compression (no Zbb on Wormhole) | about 1381 cycles (Blackhole 909) |
+| full chip, golden mode | 0 bad tiles of every nonce, hit lists equal; L chip (8 x 7 and 8 x 8) and R chip (8 x 8, Ethernet dispatch) |
+| firmware limits | TDP 85 W, TDC 160 A, throttle 75 C, aiclk max 1000 MHz |
+| under full load | every chip at 85 W, 109-111 A, 770-780 mV, 44-46 C: the TDP binds |
+| L chip, 8 x 8 grid | 27.83 TH/s at 618-623 MHz |
+| R chip, 8 x 8 grid | 29.45-29.48 TH/s at 665-666 MHz |
+| **one board, L + R together** | **57.3 TH/s**; running both chips changes neither |
+| efficiency | 0.33-0.35 TH/s per W on the core rail (TDP reading); board input not measured |
+
+Core-count sweep at the 85 W limit (L chip, Tensix dispatch): 56 cores 26.49 TH/s at 628 MHz, 48 cores 26.19 at 721 MHz, 40 cores 25.45 at 838 MHz, 32 cores 22.08 at 909 MHz. All cores at the throttled clock win, as on Blackhole. Power fit: P = 2.96 mW/(core MHz V^2) x cores x f x V^2 + 40.4 W/V^2 x V^2 (rms 1.5 W), with a voltage floor of 775 mV up to about 840 MHz.
+
+Cycle efficiency at the cap: the configuration with the row leader's NCRISC hashing 3 faces runs 8.6 % more MACs per cycle and 0.8 % more MACs per second, because the firmware lowers the clock by almost as much; removing BLAKE3 completely (a diagnostic, wrong hashes) gains 1.7 %.
+
+Not measured yet: sustained pool mining on Wormhole over hours, several boards at once, board input power.

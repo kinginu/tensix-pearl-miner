@@ -1,0 +1,36 @@
+Pool run: 4 Blackhole chips (two P300c boards), HeroMiners PPS+ (TLS, Japan endpoint), share difficulty 2,097,152
+(2^21; one share per 2^53 MAC on average). Pool client, supervisor and miners as in miner/.
+
+Window: 2026-12-03 07:37:45 UTC (supervisor start) to 2026-12-04 07:26:04 UTC (last status snapshot), 85,699 s
+= 23 h 48 min. The run ended when the host lost power (host reboot at 07:28 UTC); no chip hang, no reset.
+Block heights seen: 151,908 to 152,377. Pool jobs: 2,737 (a new header about every 31 s on average).
+
+Pool client counters (pool-status.json at 07:26:04 UTC):
+  submitted                    3,175
+  accepted                     3,172
+  rejected (invalid)               0
+  rejected as stale by the pool     1
+  no reply within 30 s              2   (both at 2026-12-04 04:05 UTC; counted as not accepted)
+  dropped locally as stale         53   (job changed before submit; never sent)
+  locally invalid                   0
+  connections                       1   (no reconnect in 23 h 48 min)
+  median submit-to-accept latency 0.16 s
+
+Per chip (accepted / submitted, effective rate over its own wall time, from the per-chip heartbeat):
+  chip 0   767 / 769    81.97 T MAC/s
+  chip 1   847 / 847    85.43 T MAC/s
+  chip 2   763 / 763    80.96 T MAC/s
+  chip 3   795 / 796    80.41 T MAC/s
+  sum                  328.78 T MAC/s   (all valid tiles of the 4 chips x 256 x 4096 / 85,699 s: 328.64)
+
+Local checks (share worker, every device share before it reaches the pool client):
+  3,228 device shares in the window, 3,228 passed verify_plain_proof_for_cert_version(3, ...) at the pool target and
+  had device hash == reference-model tile hash (3,175 submitted, 53 locally stale).
+  163 wrong-nonce control proofs (every 20th share), 163 rejected by the official verifier as required.
+Completeness checks (every 2000th nonce, 4 hash rows recomputed independently), whole pool deployment
+  2026-12-03 06:48 UTC to 2026-12-04 14:54 UTC: 874 / 874 equal (hit sets, hashes, accumulator bound).
+
+Why 328.8 and not the 348 of the offline 16-minute test: pool jobs change every ~31 s (offline: 190 s). Per chip,
+job setup (new B' and upload) took 2,038-2,156 s of the 85,699 s (2.4-2.5 %), and 5,464-5,466 passes of 309,109-328,219
+(about 1.7 %) finished after their job had changed and are not counted. Together about 4 %; the remaining ~2 % is not
+attributed (no telemetry was logged during this run).

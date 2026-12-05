@@ -1,0 +1,13 @@
+#!/bin/bash
+# run_chip.sh CHIP LOGDIR [ARGS...]: one pool miner process on chip CHIP (numbering: all_chips in env.sh), opening only that chip, with its own
+# JIT cache and nonce tag. Started by the supervisor; ARGS go to py/pool_miner.py.
+. "$(dirname "$0")/env.sh"
+need_tt_metal
+CHIP=$1; LOGDIR=$2; shift 2
+case "$CHIP" in ''|*[!0-9]*) echo "bad chip $CHIP"; exit 2;; esac
+chip_env "$CHIP"
+export PEARL_CHIP_TAG=$CHIP
+export TT_METAL_CACHE=${PEARL_JIT_CACHE:-$ROOT/.jitcache}/pool-chip$CHIP
+export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-2}
+mkdir -p "$LOGDIR" "$TT_METAL_CACHE"
+exec "$PY" "$ROOT/miner/py/pool_miner.py" --logdir "$LOGDIR" --lib "$LIB" "$@"

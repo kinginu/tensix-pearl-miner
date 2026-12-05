@@ -1,0 +1,27 @@
+== identities (int64, every chunk, every element, m = n = 256, k = 4160) ==
+seed 1 b_seed 4c8550676c35: baseline=EXACT, uncapped=EXACT, cap1=EXACT, cap2=EXACT, cap2_class=EXACT, cap2_shift=EXACT, pcm=EXACT, pcm_ee=EXACT, twin=EXACT, factored AL.G.BR=EXACT
+seed 2 b_seed 56d9ac7185a3: baseline=EXACT, uncapped=EXACT, cap1=EXACT, cap2=EXACT, cap2_class=EXACT, cap2_shift=EXACT, pcm=EXACT, pcm_ee=EXACT, twin=EXACT, factored AL.G.BR=EXACT
+seed 3 b_seed d11a1f698ab6: baseline=EXACT, uncapped=EXACT, cap1=EXACT, cap2=EXACT, cap2_class=EXACT, cap2_shift=EXACT, pcm=EXACT, pcm_ee=EXACT, twin=EXACT, factored AL.G.BR=EXACT
+
+== max |A-side value| over the golden seeds (bound in brackets) ==
+  uncapped    267   [63 h_max]
+  cap1         63   [63]
+  cap2        124   [126]
+  pcm         126   [63 per class unit (252 in class 2)]
+  cap3        173   [189]
+
+== column statistics over 400 random b_seeds x 32 chunks (k = 4160) ==
+  hits per row h_b: 0:0.1329 1:0.2709 2:0.2730 3:0.1821 4:0.0899 5:0.0353 6:0.0116 7:0.0032 8:0.0008
+  used           mean  110.99  sd  3.18  min   99  p50  111  p99  118  max  122
+  cap1           mean  256.00  sd  0.00  min  256  p50  256  p99  256  max  256
+  cap2           mean  159.47  sd  2.84  min  149  p50  159  p99  166  max  171
+  cap3           mean  129.59  sd  3.13  min  117  p50  130  p99  137  max  141
+  pcm_cols       mean  205.48  sd  3.61  min  192  p50  206  p99  214  max  218
+  pcm_len        mean  221.02  sd  6.74  min  208  p50  224  p99  240  max  240
+  cap2_len       mean  165.71  sd  7.67  min  160  p50  160  p99  176  max  176
+  cap2_lane_len  mean  165.71  sd  7.67  min  160  p50  160  p99  176  max  176
+  per-job max cap2_len       mean  176.00  sd  0.00  min  176  p50  176  p99  176  max  176
+  per-job max pcm_len        mean  229.20  sd  7.49  min  224  p50  224  p99  240  max  240
+  per-job max cap2_lane_len  mean  176.00  sd  0.00  min  176  p50  176  p99  176  max  176
+  MVMUL issues per tile per chunk, cap2: variable 82.86, per-job max 88.00 (worst 88); baseline 128
+  MVMUL issues per tile per chunk, PCM: variable 110.51, per-job max 114.60 (worst 120); baseline 128

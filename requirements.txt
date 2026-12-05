@@ -1,0 +1,6 @@
+numpy
+blake3
+pytest
+maturin
+matplotlib
+shellcheck-py

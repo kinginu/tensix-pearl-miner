@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: Apache-2.0
+// Miner device side as a C library for the Python driver: one Blackhole chip, 2 command queues. CQ0 runs the passes, CQ1
+// uploads A' + the parameter page of the next nonce and reads hit lists, so uploads overlap the running pass. Two
+// slots (A', parameters, hits, profile, program) alternate; B' (all panels of the job) is resident in DRAM.
+// One pass = every core walks P B' panels; per panel all row blocks of A' (the transcript-grid schedule).
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <optional>
+#include <random>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <tt-metalium/host_api.hpp>
+#include <tt-metalium/device.hpp>
+#include <tt-metalium/distributed.hpp>
+#include <tt-metalium/mesh_event.hpp>
+#include <tt-metalium/tensor_accessor_args.hpp>
+#include <tt-metalium/bfloat8.hpp>
+
+using namespace tt;
+using namespace tt::tt_metal;
+
+extern "C" int pb_enc_tiles(const int8_t* x, uint32_t R, uint32_t C, uint8_t* out);
+
+namespace {
+
+struct Cfg {
+    uint32_t m, P, D, PF, G, APT, RPS, KGT, MAXHITS, VSTRIDE, NOREL, LBH, PACE, CT, Kt;
+};
+
+struct State {
+    Cfg c{};
+    std::shared_ptr<distributed::MeshDevice> mesh;
+    std::shared_ptr<distributed::MeshBuffer> A[2], B[2], J, H[2], PR[2], Q[2];
+    std::optional<distributed::MeshWorkload> wl[2][2];   // [slot][B' buffer]
+    uint32_t nb = 1, bsel = 0;                             // B' buffers (2 with PB_BBUF2=1) and the one passes use
+    std::optional<distributed::MeshEvent> done[2];
+    uint32_t ncores = 0, NX = 0, NY = 0, HP = 0, N = 0;
+    double mhz = 0;
+};
+State* S = nullptr;
+
+uint32_t hit_page(uint32_t maxhits) { return (4 * (1 + 10 * maxhits) + 63) / 64 * 64; }
+
+}  // namespace
+
+extern "C" {
+
+// Encoder check against tt-metal's packer (the call the transcript probe uses): random [-63, 63] with some all-zero and small face rows.
+int pb_selftest_bfp8(uint32_t seed) {
+    const uint32_t R = 64, C = 128;
+    std::mt19937 rng(seed);
+    std::vector<int8_t> x((size_t)R * C);
+    for (size_t i = 0; i < x.size(); i++) x[i] = (int8_t)((int)(rng() % 127) - 63);
+    for (uint32_t i = 0; i < 16; i++) x[5 * C + 16 + i] = 0;                          // all-zero face row
+    for (uint32_t i = 0; i < 16; i++) x[7 * C + 32 + i] = (int8_t)((int)(rng() % 3) - 1);   // tiny values
+    for (uint32_t i = 0; i < 16; i++) x[9 * C + 64 + i] = (int8_t)(i == 3 ? -63 : 0);
+    std::vector<float> t((size_t)R * C);
+    for (uint32_t r = 0; r < R; r++)
+        for (uint32_t c = 0; c < C; c++) t[((size_t)(r / 32) * (C / 32) + c / 32) * 1024 + (r % 32) * 32 + c % 32] = (float)x[(size_t)r * C + c];
+    auto ref = pack_as_bfp8_tiles(ttsl::Span<const float>(t.data(), t.size()), true, false);
+    std::vector<uint8_t> mine((size_t)(R / 32) * (C / 32) * 1088);
+    pb_enc_tiles(x.data(), R, C, mine.data());
+    if (ref.size() * 4 != mine.size()) return -1;
+    return memcmp(ref.data(), mine.data(), mine.size()) == 0 ? 0 : 1;
+}
+
+// cfg: m, P, D, PF, G, APT, RPS, KGT, MAXHITS, VSTRIDE, NOREL, LBH, PACE; info out: ncores, NX, NY, n, mhz*1000, dram MB
+int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
+    S = new State();
+    Cfg& c = S->c;
+    c = Cfg{cfg[0], cfg[1], cfg[2], cfg[3], cfg[4], cfg[5], cfg[6], cfg[7], cfg[8], cfg[9], cfg[10], cfg[11], cfg[12], 3, 128};
+    const uint32_t KB = 4, AB = 1088, BB = 1088, Mt = c.m / 32, nRB = Mt / 2;
+    if (c.m % 64 || c.PF + 1 >= c.D || (c.Kt / KB) % c.G || c.APT % (4 * c.G) || c.Kt % c.APT || c.Kt % c.KGT) return -2;
+    int dev_id = 0;
+    if (const char* e = std::getenv("TT_DEV")) dev_id = atoi(e);
+    S->mesh = distributed::MeshDevice::create_unit_mesh(dev_id, DEFAULT_L1_SMALL_SIZE, DEFAULT_TRACE_REGION_SIZE, 2);
+    auto& mesh = S->mesh;
+    S->mhz = mesh->get_devices()[0]->get_clock_rate_mhz();
+    CoreCoord grid = mesh->compute_with_storage_grid_size();
+    // PB_GRID_NX / PB_GRID_NY: optional smaller grid (power-limit experiments); default is the full worker grid
+    auto lim = [](const char* v, uint32_t full) { const char* e = std::getenv(v); return e ? std::min<uint32_t>(full, atoi(e)) : full; };
+    const uint32_t NX = lim("PB_GRID_NX", grid.x), NY = lim("PB_GRID_NY", grid.y), n_cores = NX * NY;
+    S->NX = NX; S->NY = NY; S->ncores = n_cores;
+    const uint32_t N = n_cores * c.CT * 32 * c.P, Nt = N / 32, NG = Nt / c.CT, NPG = c.Kt / c.KGT, PB = c.KGT * c.CT * BB;
+    S->N = N;
+    info[0] = n_cores; info[1] = NX; info[2] = NY; info[3] = N; info[4] = (uint32_t)(S->mhz * 1000);
+    info[5] = (uint32_t)((uint64_t)mesh->dram_size_per_channel() * mesh->num_dram_channels() >> 20);
+    CoreRangeSet crs(CoreRange({0, 0}, {NX - 1, NY - 1}));
+    std::vector<uint32_t> vx(NX); for (uint32_t x = 0; x < NX; x++) vx[x] = mesh->worker_core_from_logical_core(CoreCoord{x, 0}).x;
+    std::vector<std::pair<uint32_t, uint32_t>> runs; for (uint32_t x = 0; x < NX; x++) { if (runs.empty() || vx[x] != runs.back().second + 1) runs.push_back({vx[x], vx[x]}); else runs.back().second = vx[x]; }
+    std::vector<uint32_t> vy(NY); for (uint32_t y = 0; y < NY; y++) vy[y] = mesh->worker_core_from_logical_core(CoreCoord{0, y}).y;
+    for (uint32_t y = 1; y < NY; y++) if (vy[y] != vy[y - 1] + 1) return -3;
+    if (runs.size() > 2 || vx[0] != runs[0].first) return -4;
+    auto row_rects = [&](uint32_t y, uint32_t (&rect)[3][5]) {
+        for (auto& r : rect) for (auto& v : r) v = 0;
+        if (runs[0].second > runs[0].first) { rect[0][0] = runs[0].first + 1; rect[0][1] = vy[y]; rect[0][2] = runs[0].second; rect[0][3] = vy[y]; rect[0][4] = runs[0].second - runs[0].first; }
+        if (runs.size() > 1) { rect[1][0] = runs[1].first; rect[1][1] = vy[y]; rect[1][2] = runs[1].second; rect[1][3] = vy[y]; rect[1][4] = runs[1].second - runs[1].first + 1; }
+    };
+    auto mk = [&](uint32_t page, uint64_t bytes) {
+        distributed::DeviceLocalBufferConfig local{.page_size = page, .buffer_type = BufferType::DRAM};
+        distributed::ReplicatedBufferConfig rep{.size = bytes};
+        return distributed::MeshBuffer::create(rep, local, mesh.get());
+    };
+    S->HP = hit_page(c.MAXHITS);
+    const uint32_t HP = S->HP;
+    // PB_BBUF2=1: a second B' buffer, so the next job's B' can be uploaded on CQ1 while the last passes still run
+    S->nb = std::getenv("PB_BBUF2") && atoi(std::getenv("PB_BBUF2")) ? 2 : 1;
+    for (uint32_t b = 0; b < S->nb; b++) S->B[b] = mk(PB, (uint64_t)NG * NPG * PB);
+    for (int s = 0; s < 2; s++) {
+        S->A[s] = mk(c.APT * AB, (uint64_t)Mt * c.RPS * c.APT * AB);
+        S->H[s] = mk(HP, (uint64_t)2 * n_cores * HP);
+        S->PR[s] = mk(64, (uint64_t)2 * n_cores * 64);
+        S->Q[s] = mk(64, 64);
+    }
+    S->J = c.VSTRIDE ? mk(512, (uint64_t)Mt * Nt * 512) : mk(512, 512);
+    const uint32_t cb_a = 0, cb_b = 1, cb_j = 16, cb_j2 = 17, cb_prof = 18, cb_prof2 = 19;
+    const uint32_t PROFB = 4 * (16 + 128 + 16) + HP;
+    for (int sb = 0; sb < 2 * (int)S->nb; sb++) {
+        const int s = sb % 2, bb = sb / 2;
+        Program program = CreateProgram();
+        auto cb = [&](uint32_t id, uint32_t pages, uint32_t page, DataFormat f) { CreateCircularBuffer(program, crs, CircularBufferConfig((uint64_t)pages * page, {{id, f}}).set_page_size(id, page)); };
+        cb(cb_b, 2 * c.Kt * c.CT, BB, DataFormat::Bfp8_b);
+        cb(cb_a, c.D * c.G * 2 * KB, AB, DataFormat::Bfp8_b);
+        cb(cb_j, 2, 4096, DataFormat::Float32);
+        cb(cb_j2, 2, 4096, DataFormat::Float32);
+        cb(cb_prof, 1, PROFB, DataFormat::Float32);
+        cb(cb_prof2, 1, PROFB, DataFormat::Float32);
+        for (uint32_t q = 0; q < 5; q++) CreateSemaphore(program, crs, 0);   // 0 a_ready 1 a_valid 2 word 3 fetch_req 4 fetch_done
+        std::vector<uint32_t> rct = {cb_a, AB, c.Kt, nRB, KB, c.P, cb_j2, c.CT, c.MAXHITS, Nt, c.VSTRIDE, cb_prof2, c.D, c.PF, c.G, c.APT, n_cores};
+        for (auto* b : {&S->J, &S->H[s], &S->PR[s], &S->Q[s]}) TensorAccessorArgs(*(*b)->get_backing_buffer()).append_to(rct);
+        // PB_PWR (bit mask, power tests only, 0 = mining): 1 no BLAKE3, 2 no A/B data movement after the first ring fill
+        // and panels, 4 no SFPU transcript, 16 every RISC only polls L1 for PB_SPIN cycles, 32 the same without L1 reads
+        const uint32_t pwr = std::getenv("PB_PWR") ? (uint32_t)atoi(std::getenv("PB_PWR")) : 0u;
+        const uint32_t spin = std::getenv("PB_SPIN") ? (uint32_t)atoi(std::getenv("PB_SPIN")) : 200000000u;
+        rct.push_back(pwr); rct.push_back(spin);
+        std::vector<uint32_t> wct = {cb_b, BB, c.Kt, c.CT, Nt, cb_j, nRB, c.MAXHITS, c.VSTRIDE, cb_prof, KB, cb_a, AB, c.APT, c.RPS, c.G, c.D, c.P, c.KGT, n_cores, c.NOREL, c.PACE};
+        for (auto* b : {&S->B[bb], &S->J, &S->H[s], &S->PR[s], &S->A[s], &S->Q[s]}) TensorAccessorArgs(*(*b)->get_backing_buffer()).append_to(wct);
+        wct.push_back(pwr); wct.push_back(spin);
+        const std::string kd = std::string(kdir) + "/";
+        auto reader = CreateKernel(program, kd + "reader.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_0, .noc = NOC::RISCV_0_default, .compile_args = rct});
+        auto writer = CreateKernel(program, kd + "writer.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_1, .noc = NOC::RISCV_1_default, .compile_args = wct});
+        ComputeConfig cc;
+        // PB_FIDELITY (LoFi..HiFi4) and PB_KREP (matmul K-steps per 4-tile chunk) exist for power tests only: any value
+        // other than the defaults (HiFi2, 4) gives wrong hashes
+        const char* fid = std::getenv("PB_FIDELITY");
+        const std::string fs = fid ? fid : "HiFi2";
+        cc.math_fidelity = fs == "LoFi" ? MathFidelity::LoFi : fs == "HiFi3" ? MathFidelity::HiFi3 : fs == "HiFi4" ? MathFidelity::HiFi4 : MathFidelity::HiFi2;
+        cc.fp32_dest_acc_en = true;
+        cc.dst_full_sync_en = true;
+        const uint32_t krep = std::getenv("PB_KREP") ? (uint32_t)atoi(std::getenv("PB_KREP")) : KB;
+        cc.compile_args = {c.CT, KB, c.Kt, nRB, cb_a, cb_b, cb_j, cb_j2, c.P, krep, pwr, spin};
+        CreateKernel(program, kd + "compute.cpp", crs, cc);
+        for (uint32_t y = 0; y < NY; y++)
+            for (uint32_t x = 0; x < NX; x++) {
+                const CoreCoord core{x, y};
+                const uint32_t idx = y * NX + x, sender = x == 0 ? 1u : 0u;
+                const uint32_t f0 = sender ? c.LBH : 2u;   // NCRISC hashes faces 0 .. f0 - 1, BRISC the rest
+                const CoreCoord snd = mesh->worker_core_from_logical_core(CoreCoord{0, y});
+                uint32_t rect[3][5];
+                row_rects(y, rect);
+                std::vector<uint32_t> ra = {(uint32_t)S->J->address(), (uint32_t)S->H[s]->address(), (uint32_t)S->PR[s]->address(), (uint32_t)S->Q[s]->address(),
+                                            sender, (uint32_t)snd.x, (uint32_t)snd.y, NX, idx, y * nRB / NY, f0};
+                for (auto& r : rect) for (uint32_t q = 0; q < 5; q++) ra.push_back(r[q]);
+                std::vector<uint32_t> wa = {(uint32_t)S->B[bb]->address(), (uint32_t)S->J->address(), (uint32_t)S->H[s]->address(), (uint32_t)S->PR[s]->address(),
+                                            idx, sender, f0, y * nRB / NY, (uint32_t)S->A[s]->address(), (uint32_t)S->Q[s]->address()};
+                SetRuntimeArgs(program, reader, core, ra);
+                SetRuntimeArgs(program, writer, core, wa);
+            }
+        S->wl[s][bb].emplace();
+        S->wl[s][bb]->add_program(distributed::MeshCoordinateRange(mesh->shape()), std::move(program));
+    }
+    return 0;
+}
+
+// Blocking B' upload on CQ0 (the caller has collected every pass, so nothing runs).
+int pb_upload_b(const void* data) {
+    distributed::Finish(S->mesh->mesh_command_queue(0));
+    distributed::Finish(S->mesh->mesh_command_queue(1));
+    S->mesh->mesh_command_queue(0).enqueue_write_mesh_buffer(S->B[0], data, true);
+    S->bsel = 0;
+    return 0;
+}
+
+// B' upload into buffer buf on CQ1, non-blocking for the device: passes already queued on CQ0 keep running on the
+// other buffer; the next pb_submit's CQ1 event orders its pass behind this upload. Then pb_set_b(buf).
+int pb_upload_b_async(int buf, const void* data) {
+    if (buf < 0 || buf >= (int)S->nb || buf == (int)S->bsel) return -1;
+    S->mesh->mesh_command_queue(1).enqueue_write_mesh_buffer(S->B[buf], data, false);
+    return 0;
+}
+
+int pb_set_b(int buf) {
+    if (buf < 0 || buf >= (int)S->nb) return -1;
+    S->bsel = buf;
+    return 0;
+}
+
+int pb_num_b() { return (int)S->nb; }
+
+// Upload A' + parameters of slot s on CQ1 (after the slot's previous pass), then the pass on CQ0 behind that upload.
+// times_us out: [upload wall]
+int pb_submit(int s, const void* a_tiles, const uint32_t* params16, double* times_us) {
+    auto& cq0 = S->mesh->mesh_command_queue(0);
+    auto& cq1 = S->mesh->mesh_command_queue(1);
+    auto t0 = std::chrono::steady_clock::now();
+    if (S->done[s]) cq1.enqueue_wait_for_event(*S->done[s]);
+    std::vector<uint32_t> q(16);
+    memcpy(q.data(), params16, 64);
+    if (a_tiles) cq1.enqueue_write_mesh_buffer(S->A[s], a_tiles, false);
+    cq1.enqueue_write_mesh_buffer(S->Q[s], q.data(), true);
+    auto up = cq1.enqueue_record_event();
+    times_us[0] = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1e6;
+    cq0.enqueue_wait_for_event(up);
+    distributed::EnqueueMeshWorkload(cq0, *S->wl[s][S->bsel], false);
+    S->done[s] = cq0.enqueue_record_event_to_host();
+    return 0;
+}
+
+// Wait for the pass of slot s (host polling with a timeout), then read its hit and profile pages on CQ1.
+// Returns 0, or 124 on timeout (the device is probably hung: exit without closing, then reset the pair).
+int pb_collect(int s, uint32_t* hits, uint32_t* prof, double timeout_s, double* wait_us) {
+    auto t0 = std::chrono::steady_clock::now();
+    while (!distributed::EventQuery(*S->done[s])) {
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > timeout_s) return 124;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    wait_us[0] = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1e6;
+    auto& cq1 = S->mesh->mesh_command_queue(1);
+    std::vector<uint32_t> hv, pv;
+    distributed::EnqueueReadMeshBuffer(cq1, hv, S->H[s], true);
+    distributed::EnqueueReadMeshBuffer(cq1, pv, S->PR[s], true);
+    memcpy(hits, hv.data(), (size_t)2 * S->ncores * S->HP);
+    memcpy(prof, pv.data(), (size_t)2 * S->ncores * 64);
+    return 0;
+}
+
+int pb_read_verify(uint32_t* out) {   // verification words (VSTRIDE runs): Mt x Nt pages of 128 words
+    std::vector<uint32_t> jv;
+    distributed::EnqueueReadMeshBuffer(S->mesh->mesh_command_queue(1), jv, S->J, true);
+    memcpy(out, jv.data(), jv.size() * 4);
+    return 0;
+}
+
+int pb_fill_verify(uint32_t v) {
+    std::vector<uint32_t> z(S->J->size() / 4, v);
+    S->mesh->mesh_command_queue(0).enqueue_write_mesh_buffer(S->J, z.data(), true);
+    return 0;
+}
+
+uint32_t pb_hit_page_bytes() { return S->HP; }
+
+int pb_close() {
+    distributed::Finish(S->mesh->mesh_command_queue(0));
+    distributed::Finish(S->mesh->mesh_command_queue(1));
+    S->mesh->close();
+    S->mesh.reset();
+    return 0;
+}
+}
