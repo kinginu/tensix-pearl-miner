@@ -10,4 +10,4 @@ quietbox_pool_24h,,blackhole,4,328.8,,,,,"23 h 48 min on HeroMiners with the pre
 bh_chip_burst,,blackhole,1,137.4,,,,,"GEMM + transcript steady state over ~10 ms launches at 1350 MHz, below the power-limit time constant",results/transcript/grid_timing.log,measured
 wh_two_boards,,wormhole,4,109.1,,,336,,"pool mining, two n300 boards (one mesh process each), 29 min, 26 shares accepted, 0 rejected, ASIC max 50 C",results/wormhole/n300.txt,measured
 wh_l_chip_pool,,wormhole,1,26.1,,,,,"pool mining, one L chip alone, 10 of 10 shares accepted",results/wormhole/n300.txt,measured
-quietbox2_pool,,blackhole,4,340.8,78.8,89.3,,1077,"second QuietBox (firmware 19.17.1.0), steady hour of pool mining; lo/hi = per-chip range; board input max 1207 W",results/pool/second-box.txt,measured
+second_box_pool,,blackhole,4,340.8,78.8,89.3,,1077,"second QuietBox (firmware 19.17.1.0), steady hour of pool mining; lo/hi = per-chip range; board input max 1207 W",results/pool/second-box.txt,measured
