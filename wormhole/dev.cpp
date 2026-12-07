@@ -43,7 +43,8 @@ struct State {
     std::optional<distributed::MeshWorkload> wl[2];
     std::optional<distributed::MeshEvent> done[2];
     uint32_t ncores = 0, NX = 0, NY = 0, HP = 0, N = 0, nchips = 1;
-    std::vector<distributed::MeshCoordinate> coords;   // chip c of the mesh handles B' panels c P .. c P + P - 1
+    std::vector<distributed::MeshCoordinate> coords;   // chip c of the mesh handles B' panels p0[c] .. p0[c] + pc[c] - 1
+    std::vector<uint32_t> pc, p0;                       // panels per chip (P each by default, PB_PSPLIT) and first panel
     double mhz = 0;
 };
 State* S = nullptr;
@@ -82,16 +83,16 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     if (c.m % 64 || c.PF + 1 >= c.D || (c.Kt / KB) % c.G || c.APT % (4 * c.G) || c.Kt % c.APT || c.Kt % c.KGT) return -2;
     int dev_id = 0;
     if (const char* e = std::getenv("TT_DEV")) dev_id = atoi(e);
-    if (const char* e = std::getenv("PEARL_MESH")) {   // "RxC": one process drives a mesh of chips
+    // PB_DISPATCH_ETH=1: dispatch on Ethernet cores (needed for the R chip, whose tunnel otherwise wants Tensix dispatch
+    // cores on the L chip; also frees the dispatch row of the L chip)
+    const bool eth = std::getenv("PB_DISPATCH_ETH") && atoi(std::getenv("PB_DISPATCH_ETH"));
+    const DispatchCoreConfig dcc = eth ? DispatchCoreConfig{DispatchCoreType::ETH} : DispatchCoreConfig{};
+    if (const char* e = std::getenv("PEARL_MESH")) {   // "RxC": one process drives a mesh of chips (an n300 board: 1x2)
         const uint32_t r = atoi(e), cc = atoi(strchr(e, 'x') + 1);
         S->mesh = distributed::MeshDevice::create(distributed::MeshDeviceConfig(distributed::MeshShape(r, cc)), DEFAULT_L1_SMALL_SIZE,
-                                                  DEFAULT_TRACE_REGION_SIZE, 2);
+                                                  DEFAULT_TRACE_REGION_SIZE, 2, dcc);
     } else {
-        // PB_DISPATCH_ETH=1: dispatch on Ethernet cores (needed for the R chip, whose tunnel otherwise wants Tensix dispatch
-        // cores on the L chip; also frees the dispatch row of the L chip)
-        const bool eth = std::getenv("PB_DISPATCH_ETH") && atoi(std::getenv("PB_DISPATCH_ETH"));
-        S->mesh = distributed::MeshDevice::create_unit_mesh(dev_id, DEFAULT_L1_SMALL_SIZE, DEFAULT_TRACE_REGION_SIZE, 2,
-                                                            eth ? DispatchCoreConfig{DispatchCoreType::ETH} : DispatchCoreConfig{});
+        S->mesh = distributed::MeshDevice::create_unit_mesh(dev_id, DEFAULT_L1_SMALL_SIZE, DEFAULT_TRACE_REGION_SIZE, 2, dcc);
     }
     auto& mesh = S->mesh;
     for (const auto& co : distributed::MeshCoordinateRange(mesh->shape())) S->coords.push_back(co);
@@ -103,7 +104,18 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     auto lim = [](const char* v, uint32_t full) { const char* e = std::getenv(v); return e ? std::min<uint32_t>(full, atoi(e)) : full; };
     const uint32_t NX = lim("PB_GRID_NX", grid.x), NY = lim("PB_GRID_NY", grid.y), n_cores = NX * NY;
     S->NX = NX; S->NY = NY; S->ncores = n_cores;
-    const uint32_t N = nchips * n_cores * c.CT * 32 * c.P, Nt = N / 32, NG = Nt / c.CT / nchips, NPG = c.Kt / c.KGT, PB = c.KGT * c.CT * BB;
+    // PB_PSPLIT="a,b,...": panels per chip (sum nchips x P), to balance chips that run at different clocks under the
+    // same power cap; a pass ends when the slowest chip ends
+    S->pc.assign(nchips, c.P);
+    if (const char* e = std::getenv("PB_PSPLIT")) {
+        uint32_t sum = 0, i = 0;
+        for (const char* q = e; *q && i < nchips; i++) { S->pc[i] = atoi(q); sum += S->pc[i]; q = strchr(q, ','); if (!q) break; q++; }
+        if (sum != nchips * c.P) return -5;
+    }
+    S->p0.assign(nchips, 0);
+    for (uint32_t i = 1; i < nchips; i++) S->p0[i] = S->p0[i - 1] + S->pc[i - 1];
+    const uint32_t pmax = *std::max_element(S->pc.begin(), S->pc.end());
+    const uint32_t N = nchips * n_cores * c.CT * 32 * c.P, Nt = N / 32, NG = pmax * n_cores, NPG = c.Kt / c.KGT, PB = c.KGT * c.CT * BB;
     S->N = N;
     info[0] = n_cores; info[1] = NX; info[2] = NY; info[3] = N; info[4] = (uint32_t)(S->mhz * 1000);
     info[5] = (uint32_t)((uint64_t)mesh->dram_size_per_channel() * mesh->num_dram_channels() >> 20);
@@ -147,9 +159,10 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         cb(cb_prof, 1, PROFB, DataFormat::Float32);
         cb(cb_prof2, 1, PROFB, DataFormat::Float32);
         for (uint32_t q = 0; q < 5; q++) CreateSemaphore(program, crs, 0);   // 0 a_ready 1 a_valid 2 word 3 fetch_req 4 fetch_done
-        std::vector<uint32_t> rct = {cb_a, AB, c.Kt, nRB, KB, c.P, cb_j2, c.CT, c.MAXHITS, Nt, c.VSTRIDE, cb_prof2, c.D, c.PF, c.G, c.APT, n_cores};
+        const uint32_t Pc = S->pc[chip];
+        std::vector<uint32_t> rct = {cb_a, AB, c.Kt, nRB, KB, Pc, cb_j2, c.CT, c.MAXHITS, Nt, c.VSTRIDE, cb_prof2, c.D, c.PF, c.G, c.APT, n_cores};
         for (auto* b : {&S->J, &S->H[s], &S->PR[s], &S->Q[s]}) TensorAccessorArgs(*(*b)->get_backing_buffer()).append_to(rct);
-        std::vector<uint32_t> wct = {cb_b, BB, c.Kt, c.CT, Nt, cb_j, nRB, c.MAXHITS, c.VSTRIDE, cb_prof, KB, cb_a, AB, c.APT, c.RPS, c.G, c.D, c.P, c.KGT, n_cores, c.NOREL, c.PACE};
+        std::vector<uint32_t> wct = {cb_b, BB, c.Kt, c.CT, Nt, cb_j, nRB, c.MAXHITS, c.VSTRIDE, cb_prof, KB, cb_a, AB, c.APT, c.RPS, c.G, c.D, Pc, c.KGT, n_cores, c.NOREL, c.PACE};
         for (auto* b : {&S->B, &S->J, &S->H[s], &S->PR[s], &S->A[s], &S->Q[s]}) TensorAccessorArgs(*(*b)->get_backing_buffer()).append_to(wct);
         const std::string kd = std::string(kdir) + "/";
         std::map<std::string, std::string> dmdef;
@@ -160,7 +173,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         cc.math_fidelity = MathFidelity::HiFi2;
         cc.fp32_dest_acc_en = true;
         cc.dst_full_sync_en = true;
-        cc.compile_args = {c.CT, KB, c.Kt, nRB, cb_a, cb_b, cb_j, cb_j2, c.P};
+        cc.compile_args = {c.CT, KB, c.Kt, nRB, cb_a, cb_b, cb_j, cb_j2, Pc};
         CreateKernel(program, kd + "compute.cpp", crs, cc);
         for (uint32_t y = 0; y < NY; y++)
             for (uint32_t x = 0; x < NX; x++) {
@@ -183,10 +196,10 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
                 }
                 const uint32_t rb0 = (y * ngrp + sg) * nRB / (NY * ngrp);   // A start row block of this multicast group
                 std::vector<uint32_t> ra = {(uint32_t)S->J->address(), (uint32_t)S->H[s]->address(), (uint32_t)S->PR[s]->address(), (uint32_t)S->Q[s]->address(),
-                                            sender, (uint32_t)snd.x, (uint32_t)snd.y, gsize, idx, rb0, f0, chip * c.P};
+                                            sender, (uint32_t)snd.x, (uint32_t)snd.y, gsize, idx, rb0, f0, S->p0[chip]};
                 for (auto& r : rect) for (uint32_t q = 0; q < 5; q++) ra.push_back(r[q]);
                 std::vector<uint32_t> wa = {(uint32_t)S->B->address(), (uint32_t)S->J->address(), (uint32_t)S->H[s]->address(), (uint32_t)S->PR[s]->address(),
-                                            idx, sender, f0, rb0, (uint32_t)S->A[s]->address(), (uint32_t)S->Q[s]->address(), chip * c.P};
+                                            idx, sender, f0, rb0, (uint32_t)S->A[s]->address(), (uint32_t)S->Q[s]->address(), S->p0[chip]};
                 SetRuntimeArgs(program, reader, core, ra);
                 SetRuntimeArgs(program, writer, core, wa);
             }
@@ -202,10 +215,13 @@ int pb_upload_b(const void* data) {
     distributed::Finish(S->mesh->mesh_command_queue(1));
     auto& cq0 = S->mesh->mesh_command_queue(0);
     if (S->nchips == 1) { cq0.enqueue_write_mesh_buffer(S->B, data, true); return 0; }
-    const size_t per = S->B->get_device_buffer(S->coords[0])->size();   // chip c gets bytes [c per, (c + 1) per)
+    // chip c gets the bytes of panels p0[c] .. p0[c] + pc[c] - 1 (the host B' is panel-major)
+    const size_t panel = (size_t)S->ncores * (S->c.Kt / S->c.KGT) * S->c.KGT * S->c.CT * 1088;
     std::vector<distributed::ShardDataTransfer> tr;
     for (uint32_t c = 0; c < S->nchips; c++)
-        tr.push_back(distributed::ShardDataTransfer{S->coords[c]}.host_data(const_cast<uint8_t*>(static_cast<const uint8_t*>(data) + c * per)));
+        tr.push_back(distributed::ShardDataTransfer{S->coords[c]}
+                         .host_data(const_cast<uint8_t*>(static_cast<const uint8_t*>(data) + S->p0[c] * panel))
+                         .region(BufferRegion(0, S->pc[c] * panel)));
     cq0.enqueue_write_shards(S->B, tr, true);
     return 0;
 }
@@ -263,14 +279,15 @@ int pb_collect(int s, uint32_t* hits, uint32_t* prof, double timeout_s, double* 
 
 int pb_read_verify(uint32_t* out) {   // verification words (VSTRIDE runs): Mt x Nt pages of 128 words
     std::vector<uint32_t> jv;
-    const uint32_t Nt = S->N / 32, Ntc = Nt / S->nchips, CT = S->c.CT, P = S->c.P;
+    const uint32_t Nt = S->N / 32, Ntc = Nt / S->nchips, CT = S->c.CT;
     for (uint32_t c = 0; c < S->nchips; c++) {   // each chip wrote only the tile columns of its own panels
         distributed::ReadShard(S->mesh->mesh_command_queue(1), jv, S->J, S->coords[c], true);
         if (S->nchips == 1) { memcpy(out, jv.data(), jv.size() * 4); break; }
         const size_t pages = jv.size() / 128;
         for (size_t pg = 0; pg < pages; pg++) {
             const uint32_t nt = pg % Nt;
-            if (nt / (CT * S->ncores * P) == c) memcpy(out + pg * 128, jv.data() + pg * 128, 512);
+            const uint32_t pn = nt / (CT * S->ncores);   // global panel of this tile column
+            if (pn >= S->p0[c] && pn < S->p0[c] + S->pc[c]) memcpy(out + pg * 128, jv.data() + pg * 128, 512);
         }
         (void)Ntc;
     }

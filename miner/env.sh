@@ -1,6 +1,6 @@
 # Sourced by the miner scripts. Sets ROOT, ARCH, PY, LIB, PEARL_LOGDIR and the tt-metal runtime environment.
 # Required: TT_METAL_HOME (a built tt-metal tree). Optional: PEARL_ARCH (default: detected), PEARL_PY, PEARL_LOGDIR,
-# PEARL_ALLOWED_HOLDERS, PEARL_SYSFS (default /sys/class/tenstorrent; another directory simulates a host in tests).
+# PEARL_ALLOWED_HOLDERS, PEARL_PSPLIT (Wormhole), PEARL_SYSFS (default /sys/class/tenstorrent; another directory simulates a host in tests).
 # shellcheck shell=bash
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -38,41 +38,48 @@ devs() {
 # card_type DEV: the board type the driver reports for /dev/tenstorrent/DEV (p300c, n300, n150, ...).
 card_type() { cat "$SYSFS/tenstorrent!$1/tt_card_type" 2>/dev/null || echo unknown; }
 
-# all_chips: chip numbers of this host. Blackhole: one per PCIe device (/dev index; a P300 board is two devices,
-# chips 2i and 2i+1). Wormhole: 2b and 2b+1 are the L (PCIe) and R (Ethernet) chips of board b, boards in PCI
-# address order; an n150 board has only chip 2b.
+# all_chips: the units that get one miner process each. Blackhole: one chip per PCIe device (/dev index; a P300 board
+# is two devices, chips 2i and 2i+1). Wormhole: one per board, numbered in PCI address order; the process drives both
+# chips of an n300 as a 1 x 2 mesh (two processes cannot share an n300).
 all_chips() {
     local d b=0
     if [ "$ARCH" = blackhole ]; then
         for d in $(devs); do echo "$d"; done | sort -n
     else
-        for d in $(devs); do
-            echo $((2 * b))
-            case "$(card_type "$d")" in n300*) echo $((2 * b + 1)) ;; esac
-            b=$((b + 1))
-        done
+        for d in $(devs); do echo $b; b=$((b + 1)); done
     fi
 }
 
-# chip_devs CHIP...: the /dev/tenstorrent indices a chip's board occupies (Blackhole: the board pair).
+# chip_devs CHIP...: the /dev/tenstorrent indices a unit's board occupies (Blackhole: the board pair).
 chip_devs() {
     local c
     for c in "$@"; do
         if [ "$ARCH" = blackhole ]; then
             echo $((c / 2 * 2)); echo $((c / 2 * 2 + 1))
         else
-            devs | sed -n "$((c / 2 + 1))p"
+            devs | sed -n "$((c + 1))p"
         fi
     done
 }
 
-# chip_env CHIP: exports the tt-metal variables that make a process open only this chip.
+# chip_env CHIP: exports the tt-metal variables that make a process open only this unit. Wormhole n300: both chips as
+# a 1 x 2 mesh with Ethernet dispatch (64 workers each); PEARL_PSPLIT="BOARD=L,R ..." sets that board's panels per chip.
 chip_env() {
+    local e
     if [ "$ARCH" = blackhole ]; then
         export TT_VISIBLE_DEVICES=$1 TT_DEV=0
-    else
-        export TT_VISIBLE_DEVICES=$(($1 / 2)) TT_DEV=$(($1 % 2))
+        return
     fi
+    export TT_VISIBLE_DEVICES=$1 TT_DEV=0
+    unset PEARL_MESH PB_PSPLIT PEARL_NCORES
+    case "$(card_type "$(chip_devs "$1")")" in
+    n150*) ;;
+    *) export PEARL_MESH=1x2 PEARL_NCORES=128 ;;
+    esac
+    for e in ${PEARL_PSPLIT:-}; do
+        [ "${e%%=*}" = "$1" ] && [ -n "${PEARL_MESH:-}" ] && export PB_PSPLIT=${e#*=}
+    done
+    return 0
 }
 
 ARCH=${PEARL_ARCH:-}

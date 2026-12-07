@@ -197,19 +197,20 @@ def run_pool(dev, args, logdir):
     tot = dict(passes=0, tiles_valid=0, tiles_all=0, shares=0, stale_passes=0, check_passes=0, jobs=0, setup_s=0.0, paused_s=0.0)
     recent = deque()   # (t, tiles_valid) for a 10-minute rate
     t_hb = t_tel = 0.0
-    tel = None   # firmware telemetry, only where the device library offers it (Wormhole: also the R chip)
+    tel = tels = None   # firmware telemetry, only where the device library offers it (Wormhole: every chip of the process)
     state = "starting"
 
     def heartbeat(force=False):
-        nonlocal t_hb, t_tel, tel
+        nonlocal t_hb, t_tel, tel, tels
         now = time.time()
         if not force and now - t_hb < 2:
             return
         t_hb = now
         if dev.has_tel and now - t_tel >= 10:
-            tel, t_tel = (dev.telemetry() or [None])[0], now
-            if tel:
-                out.rec(dict(kind="tel", t=round(now, 1), **tel))
+            tels, t_tel = dev.telemetry() or None, now
+            tel = tels[0] if tels else None
+            if tels:
+                out.rec(dict(kind="tel", t=round(now, 1), chips=tels))
         while recent and recent[0][0] < now - 600:
             recent.popleft()
         win = (now - recent[0][0]) if recent else 0
@@ -217,7 +218,7 @@ def run_pool(dev, args, logdir):
         wall = now - wall0
         write_atomic(hb_path, dict(t=now, pid=os.getpid(), chip=chip, state=state, job=jidx, passes=tot["passes"], shares=tot["shares"],
                                    tiles_valid=tot["tiles_valid"], wall_s=wall, eff_tmacs=tot["tiles_valid"] * macs_tile / max(wall, 1e-9) / 1e12,
-                                   tmacs_10min=r10, stale_passes=tot["stale_passes"], setup_s=tot["setup_s"], paused_s=tot["paused_s"], tel=tel))
+                                   tmacs_10min=r10, stale_passes=tot["stale_passes"], setup_s=tot["setup_s"], paused_s=tot["paused_s"], tel=tel, tels=tels))
 
     def should_stop():
         return STOP.is_set() or time.time() >= t_end or (args.stop_file and os.path.exists(args.stop_file))

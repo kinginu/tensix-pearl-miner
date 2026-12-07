@@ -1,5 +1,5 @@
 #!/bin/bash
-# smoke_test.sh [CHIP]: on-device check of a fresh build on one chip (default 0, Blackhole or Wormhole), about 5 minutes.
+# smoke_test.sh [CHIP]: on-device check of a fresh build on one chip (default 0; on Wormhole one board), about 5 minutes.
 #   1. bfp8 encoder vs tt-metal's packer (host only)
 #   2. golden mode: every hash tile of 3 nonces vs the CPU reference model, through the full device path
 #   3. 2 minutes of offline mining on synthetic headers: every share through the official verifier, plus
@@ -9,7 +9,8 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/env.sh"
 CHIP=${1:-0}
-NOMINAL=$([ "$ARCH" = blackhole ] && echo 90 || echo 28)   # expected T MAC/s per chip, sets the share rate
+# expected T MAC/s of the unit (Wormhole: the whole n300 board as a 1 x 2 mesh), sets the share rate
+NOMINAL=$(if [ "$ARCH" = blackhole ]; then echo 90; else chip_env "$CHIP"; [ -n "${PEARL_MESH:-}" ] && echo 54 || echo 27; fi)
 OUT=${PEARL_SMOKE_DIR:-$ROOT/logs/smoke-$(date -u +%Y%m%dT%H%M%SZ)}
 mkdir -p "$OUT"
 step() { echo "== $*"; }

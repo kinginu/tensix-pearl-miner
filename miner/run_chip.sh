@@ -1,5 +1,5 @@
 #!/bin/bash
-# run_chip.sh CHIP LOGDIR [ARGS...]: one pool miner process on chip CHIP (numbering: all_chips in env.sh), opening only that chip, with its own
+# run_chip.sh CHIP LOGDIR [ARGS...]: one pool miner process on unit CHIP (numbering: all_chips in env.sh; Wormhole: a board), opening only that unit, with its own
 # JIT cache and nonce tag. Started by the supervisor; ARGS go to py/pool_miner.py.
 . "$(dirname "$0")/env.sh"
 need_tt_metal

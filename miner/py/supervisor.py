@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Supervisor for continuous pool mining: one pool client plus one miner process per chip.
 
-- Restarts a chip miner after a clean exit; on a hang (rc 124 or a stalled heartbeat) it stops the board partner
-  cleanly, resets only that board with tt-smi (at most once per board per hour) and restarts both. Chips 2i and 2i+1
-  are one board: a Blackhole P300 pair, or the L and R chips of a Wormhole n300. On Wormhole every chip is stopped
-  before a board reset.
-  It never sends SIGKILL; a process that does not exit is left alone and its pair stays stopped.
+- Restarts a chip miner after a clean exit. Blackhole: chips 2i and 2i+1 are one P300 board; on a hang (rc 124 or a
+  stalled heartbeat) it stops the board partner cleanly, resets only that board with tt-smi (at most once per board per
+  hour) and restarts both. Wormhole: the unit is a board (one process drives both chips of an n300 as a 1 x 2 mesh); on
+  a hang it stops every board and then resets all of them, because a single-board reset on a 4-board host left that
+  board unable to open (Ethernet heartbeat timeout). At most one reset per hour; otherwise everything stays stopped.
+  It never sends SIGKILL; a process that does not exit is left alone and its board stays stopped.
 - Stops everything on an ASIC temperature above --max-temp-c or a rise in a thermal-trip count (THERMAL_HALT).
 - Never opens a chip whose board pair is held by a process other than our own miners or an allowed holder
   (--allow-holder, e.g. a read-only power-monitoring daemon).
@@ -53,10 +54,10 @@ def devs():
 
 
 def pair_devs(pair):
-    """/dev/tenstorrent indices of the board that holds chips pair and pair + 1."""
+    """/dev/tenstorrent indices of a board: Blackhole chips pair and pair + 1, Wormhole board pair (PCI address order)."""
     if ARCH == "blackhole":
         return [pair, pair + 1]
-    return [devs()[pair // 2]]
+    return [devs()[pair]]
 
 
 def now_s():
@@ -97,7 +98,7 @@ def read_int(path):
 class Chip:
     def __init__(self, c):
         self.c = c
-        self.pair = c // 2 * 2
+        self.pair = c // 2 * 2 if ARCH == "blackhole" else c   # recovery key: the board
         self.state = "IDLE"          # IDLE, RUNNING, STOPPING, HANG_WAIT, DISABLED, BACKOFF
         self.proc = None
         self.t_start = 0.0
@@ -192,18 +193,19 @@ class Supervisor:
                     with open(os.path.join(self.L, "THERMAL_HALT"), "a") as f:
                         f.write(f"{now_s()} {why}\n")
                     self.stop_all = True
-        for c in self.chips:   # firmware telemetry in the heartbeat (where the library offers it: also the Wormhole R chip)
+        for c in self.chips:   # firmware telemetry in the heartbeat (where the library offers it: every chip of the process)
             try:
                 hb = json.load(open(os.path.join(self.chip_dir(c), "heartbeat.json")))
             except (OSError, ValueError):
                 continue
-            T = (hb.get("tel") or {}).get("asic_c")
-            if T and time.time() - hb.get("t", 0) < 60 and T > self.a.max_temp_c and not self.thermal:
-                self.thermal = f"chip {c} firmware ASIC temperature {T:.1f} C"
-                self.say(f"THERMAL HALT: {self.thermal}; stopping all chips")
-                with open(os.path.join(self.L, "THERMAL_HALT"), "a") as f:
-                    f.write(f"{now_s()} {self.thermal}\n")
-                self.stop_all = True
+            for i, t in enumerate(hb.get("tels") or ([hb["tel"]] if hb.get("tel") else [])):
+                T = t.get("asic_c")
+                if T and time.time() - hb.get("t", 0) < 60 and T > self.a.max_temp_c and not self.thermal:
+                    self.thermal = f"unit {c} chip {i} firmware ASIC temperature {T:.1f} C"
+                    self.say(f"THERMAL HALT: {self.thermal}; stopping all chips")
+                    with open(os.path.join(self.L, "THERMAL_HALT"), "a") as f:
+                        f.write(f"{now_s()} {self.thermal}\n")
+                    self.stop_all = True
 
     # ---------- pool client
     def manage_pool(self):
@@ -263,7 +265,7 @@ class Supervisor:
         ch.proc = None
         self.say(f"chip {ch.c}: exited rc {rc} after {time.time() - ch.t_start:.0f} s")
         if rc == 124 or ch.hang:
-            self.say(f"chip {ch.c}: HANG (rc {rc}); recovering board pair {ch.pair},{ch.pair + 1}")
+            self.say(f"chip {ch.c}: HANG (rc {rc}); recovering " + (f"board pair {ch.pair},{ch.pair + 1}" if ARCH == "blackhole" else "every board"))
             self.pair_recover[ch.pair] = dict(state="STOP_PARTNER", t=time.time(), why=f"chip {ch.c} rc {rc}")
             ch.state = "HANG_WAIT"
             return
@@ -280,7 +282,7 @@ class Supervisor:
     def recover_pair(self, pair: int):
         r = self.pair_recover[pair]
         chips = [self.chips.get(pair), self.chips.get(pair + 1)]
-        if ARCH == "wormhole":   # resetting one n300 while the others run is untested: stop every chip first
+        if ARCH == "wormhole":   # every board is stopped and reset together (see the module docstring)
             chips = list(self.chips.values())
         if r["state"] == "STOP_PARTNER":
             for ch in chips:
@@ -290,22 +292,23 @@ class Supervisor:
             if not alive:
                 r["state"] = "RESET"
             elif time.time() - r["t"] > 300:
-                self.say(f"pair {pair}: a process did not exit within 300 s after a hang; NOT killing it, pair left stopped")
+                self.say(f"pair {pair}: a process did not exit within 300 s after a hang; NOT killing it, left stopped")
                 self.disable_pair(pair, "process did not exit after a hang; manual attention needed")
             return
         if r["state"] == "RESET":
-            foreign = {p: cmd for p, cmd in holders(pair_devs(pair)).items() if not self.allowed(cmd)}
+            targets = pair_devs(pair) if ARCH == "blackhole" else devs()
+            foreign = {p: cmd for p, cmd in holders(targets).items() if not self.allowed(cmd)}
             if foreign:
                 self.disable_pair(pair, f"cannot reset, device held by {foreign}")
                 return
-            last = self.resets.get(pair, 0)
+            last = self.resets.get(pair, 0) if ARCH == "blackhole" else max(self.resets.values(), default=0)
             if time.time() - last < 3600:
                 self.disable_pair(pair, f"a reset already ran at {time.strftime('%H:%M:%SZ', time.gmtime(last))}; at most one per hour")
                 return
             if ARCH == "blackhole":
                 cmd = ["timeout", "-s", "INT", "180", TT_SMI, "-r", f"{pair},{pair + 1}", "--no_reinit"]
             else:
-                cmd = ["timeout", "-s", "INT", "180", TT_SMI, "-r", f"/dev/tenstorrent/{pair_devs(pair)[0]}"]
+                cmd = ["timeout", "-s", "INT", "600", TT_SMI, "-r"]   # every board, with re-initialisation
             self.say(f"pair {pair}: running {' '.join(cmd)}")
             p = subprocess.run(cmd, capture_output=True, text=True)
             self.resets[pair] = time.time()
@@ -317,10 +320,18 @@ class Supervisor:
                 self.disable_pair(pair, f"tt-smi reset failed rc {p.returncode}")
                 return
             for ch in chips:
-                if ch:
-                    ch.state, ch.t_next, ch.hang = "IDLE", time.time() + 30 + (20 * ch.c if ARCH == "wormhole" else 0), False
+                if ch and (ARCH == "blackhole" or (ch.state != "DISABLED" and not (ch.proc and ch.proc.poll() is None))):
+                    ch.state, ch.t_next, ch.hang = "IDLE", time.time() + 30, False
 
     def disable_pair(self, pair, why):
+        if ARCH == "wormhole":   # all boards stop together: leave every one stopped, then exit
+            self.pair_recover.clear()
+            for ch in self.chips.values():
+                if ch.state != "RUNNING":
+                    ch.state, ch.note = "DISABLED", why
+            self.stop_all = True
+            self.say(f"ALL BOARDS DISABLED: {why}")
+            return
         self.pair_recover.pop(pair, None)
         for c in (pair, pair + 1):
             ch = self.chips.get(c)
@@ -352,7 +363,8 @@ class Supervisor:
                 if time.time() - ch.t_stop_req > 300 and ch.note != "slow stop":
                     ch.note = "slow stop"
                     self.say(f"chip {ch.c}: still running 300 s after the stop request; not killing it")
-            elif ch.state == "IDLE" and not want_stop and pool_ready and time.time() >= ch.t_next and ch.pair not in self.pair_recover:
+            elif ch.state == "IDLE" and not want_stop and pool_ready and time.time() >= ch.t_next and ch.pair not in self.pair_recover \
+                    and not (ARCH == "wormhole" and self.pair_recover):
                 if time.time() - self.t_last_start >= self.a.stagger_s:
                     self.start_chip(ch)
         for pair in list(self.pair_recover):

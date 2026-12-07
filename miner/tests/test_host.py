@@ -80,15 +80,33 @@ def test_architecture_selection(arch, ncores, g):
     assert os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(HERE)), arch, "kernels"))
 
 
-def test_supervisor_board_devices(tmp_path):
-    """Wormhole boards are numbered in PCI address order; chips 2b and 2b+1 share /dev/tenstorrent of board b."""
+def _fake_sysfs(tmp_path, card):
     for i, slot in enumerate(["0000:c1:00.0", "0000:01:00.0", "0000:41:00.0", "0000:42:00.0"]):
         d = tmp_path / f"tenstorrent!{i}" / "device"
         d.mkdir(parents=True)
         (d / "uevent").write_text(f"PCI_SLOT_NAME={slot}\n")
-    code = "import supervisor as s; print(s.devs(), s.pair_devs(0), s.pair_devs(2), s.pair_devs(6))"
-    for arch, want in (("wormhole", "[1, 2, 3, 0] [1] [2] [0]"), ("blackhole", "[1, 2, 3, 0] [0, 1] [2, 3] [6, 7]")):
+        (tmp_path / f"tenstorrent!{i}" / "tt_card_type").write_text(card + "\n")
+
+
+def test_supervisor_board_devices(tmp_path):
+    """Blackhole chips 2i and 2i+1 are one P300; a Wormhole unit is one board, boards in PCI address order."""
+    _fake_sysfs(tmp_path, "n300")
+    for arch, code, want in (("wormhole", "print(s.devs(), s.pair_devs(0), s.pair_devs(1), s.pair_devs(3))", "[1, 2, 3, 0] [1] [2] [0]"),
+                             ("blackhole", "print(s.devs(), s.pair_devs(0), s.pair_devs(2), s.pair_devs(6))", "[1, 2, 3, 0] [0, 1] [2, 3] [6, 7]")):
         env = dict(os.environ, PEARL_ARCH=arch, PEARL_SYSFS=str(tmp_path))
-        r = subprocess.run([sys.executable, "-c", code], cwd=PY, env=env, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-c", "import supervisor as s; " + code], cwd=PY, env=env, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == want
+
+
+@pytest.mark.parametrize("card,want", [("n300", "0 1 2 3|1 1x2 128 31,33|0 1x2 128 -"), ("n150", "0 1 2 3|1 - - -|0 - - -")])
+def test_wormhole_unit_is_a_board(tmp_path, card, want):
+    """env.sh on Wormhole: one unit per board; an n300 opens as a 1 x 2 mesh, PEARL_PSPLIT applies per board."""
+    _fake_sysfs(tmp_path, card)
+    env_sh = os.path.join(os.path.dirname(HERE), "env.sh")
+    show = 'chip_env {0}; echo -n "$TT_VISIBLE_DEVICES ${{PEARL_MESH:--}} ${{PEARL_NCORES:--}} ${{PB_PSPLIT:--}}"'
+    script = f'. {env_sh}; echo -n "$(all_chips | paste -sd" ")|"; ({show.format(1)}); echo -n "|"; ({show.format(0)})'
+    env = dict(os.environ, PEARL_ARCH="wormhole", PEARL_SYSFS=str(tmp_path), PEARL_PSPLIT="1=31,33")
+    r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == want

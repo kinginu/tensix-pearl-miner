@@ -9,7 +9,8 @@
 #   --pool-host HOST    pool endpoint (PEARL_POOL_HOST; default: the pool host in miner/config.example.json)
 #   --pool-port PORT    (PEARL_POOL_PORT; default from miner/config.example.json)
 #   --worker NAME       worker name shown by the pool (PEARL_WORKER; default: the short host name)
-#   --chips "0 1"       chips to mine on (PEARL_CHIPS; default: every chip found)
+#   --chips "0 1"       chips to mine on (PEARL_CHIPS; default: every chip found). On Wormhole the numbers are boards:
+#                       one process drives both chips of an n300 board
 #   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)
 #   --dry-run           detect, write the config and print every command without building or opening a device
 # Requires TT_METAL_HOME: a built tt-metal tree. Everything else is created on the first run.
@@ -90,10 +91,11 @@ FOUND=$(all_chips | paste -sd' ')
 CHIPS=${CHIPS:-$FOUND}
 [ -n "${CHIPS// /}" ] || die "no chips found"
 cards=$(for d in $(devs); do card_type "$d"; done | sort | uniq -c | awk '{printf "%s%s x %s", sep, $1, $2; sep=", "}')
-say "board: $ARCH ($cards), chips found: $FOUND; mining on: $CHIPS"
+UNIT=$([ "$ARCH" = wormhole ] && echo board || echo chip)
+say "board: $ARCH ($cards), ${UNIT}s found: $FOUND; mining on: $CHIPS"
 if [ "$DRY" = 1 ]; then
     for c in $CHIPS; do
-        (chip_env "$c"; echo "[dry-run] chip $c: TT_VISIBLE_DEVICES=$TT_VISIBLE_DEVICES TT_DEV=$TT_DEV, board device /dev/tenstorrent/$(chip_devs "$c" | paste -sd,)")
+        (chip_env "$c"; echo "[dry-run] $UNIT $c: TT_VISIBLE_DEVICES=$TT_VISIBLE_DEVICES TT_DEV=$TT_DEV${PEARL_MESH:+ PEARL_MESH=$PEARL_MESH}${PB_PSPLIT:+ PB_PSPLIT=$PB_PSPLIT}, board device /dev/tenstorrent/$(chip_devs "$c" | paste -sd,)")
     done
 fi
 
@@ -166,7 +168,7 @@ if [ "$SKIP_CHECK" = 1 ]; then
 elif [ -e "$MARK" ]; then
     say "self-check: passed earlier for revision $REV"
 else
-    say "self-check on chip $first (about 5 minutes; nothing is sent to the pool)"
+    say "self-check on $UNIT $first (about 5 minutes; nothing is sent to the pool)"
     run "$ROOT/miner/smoke_test.sh" "$first"
     [ "$DRY" = 1 ] || { mkdir -p "$ROOT/logs"; date -u +%FT%TZ > "$MARK"; }
 fi
@@ -174,7 +176,7 @@ fi
 # 8. Mine on all chips under the supervisor (tmux session pearl-miner).
 nb=$(( $(nproc) / 2 )); [ "$nb" -le 8 ] || nb=8; [ "$nb" -ge 2 ] || nb=2
 export PEARL_CHIPS=$CHIPS
-say "starting the miner on chips $CHIPS"
+say "starting the miner on ${UNIT}s $CHIPS"
 [ "$DRY" = 1 ] && echo "[dry-run] environment: PEARL_ARCH=$PEARL_ARCH PEARL_CHIPS='$PEARL_CHIPS' PEARL_POOL_CONFIG=$PEARL_POOL_CONFIG"
 run "$MINER" start --check-every 2000 --b-threads "$nb"
 cat <<EOF

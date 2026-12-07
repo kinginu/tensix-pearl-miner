@@ -55,13 +55,15 @@ ARCH = os.environ.get("PEARL_ARCH", "blackhole")
 for c in CHIPS:
     if os.path.exists(os.path.join(L, f"chip{c}", "HOLD")):
         print(f"  chip {c} is held (chip{c}/HOLD)")
-print(f"{'chip':>4} {'state':>9} {'pid':>8} {'run':>4} {'T MAC/s 10m':>11} {'eff':>6} {'shares':>6} {'acc':>5} {'rej':>4} {'stale':>5} {'ASIC C':>6} {'MHz':>5} {'W':>5}  heartbeat")
+print(f"{'chip' if ARCH == 'blackhole' else 'board':>5} {'state':>9} {'pid':>8} {'run':>4} {'T MAC/s 10m':>11} {'eff':>6} {'shares':>6} {'acc':>5} {'rej':>4} {'stale':>5} {'ASIC C':>6} {'MHz':>5} {'W':>5}  heartbeat")
 tot10 = 0.0
 for chip in CHIPS:
     hb = load(os.path.join(L, f"chip{chip}", "heartbeat.json")) or {}
     sc = (sv or {}).get("chips", {}).get(str(chip), {})
     pc = ((ps2 if sc.get("pool") == "pool2" else ps) or {}).get("per_chip", {}).get(str(chip), {})
-    tel = hb.get("tel") or {}
+    tels = hb.get("tels") or []   # Wormhole n300: both chips of the board; hottest ASIC, summed power, slower clock
+    tel = {"asic_c": max(t["asic_c"] for t in tels), "tdp_w": sum(t["tdp_w"] for t in tels),
+           "aiclk": min(t["aiclk"] for t in tels)} if tels else (hb.get("tel") or {})
     if tel or ARCH != "blackhole":   # firmware telemetry from the miner's heartbeat (Wormhole: also the R chip)
         T = tel.get("asic_c", 0) * 1000 if tel.get("asic_c") else None
         P = tel.get("tdp_w", 0) * 1e6 if tel.get("tdp_w") else None
@@ -81,7 +83,7 @@ for chip in CHIPS:
         tot10 += r10
     r10s = "%.1f" % r10 if r10 else "-"
     effs = "%.1f" % hb.get("eff_tmacs", 0) if hb else "-"
-    print(f"{chip:>4} {sc.get('state', '-'):>9} {str(sc.get('pid') or '-'):>8} {sc.get('restarts', 0):>4} "
+    print(f"{chip:>5} {sc.get('state', '-'):>9} {str(sc.get('pid') or '-'):>8} {sc.get('restarts', 0):>4} "
           f"{r10s:>11} {effs:>6} {hb.get('shares', '-'):>6} "
           f"{pc.get('accepted', 0):>5} {pc.get('rejected', 0):>4} {pc.get('stale', 0):>5} {(T / 1000 if T else 0):>6.1f} {str(mhz or '-'):>5} "
           f"{(P / 1e6 if P else 0):>5.0f}  {hb.get('state', '-') if hb else '-'} {age(hb.get('t')) if hb else ''} {sc.get('note', '')}")

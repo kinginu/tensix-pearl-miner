@@ -37,8 +37,11 @@ start)
     done
     mkdir -p "$L"; rm -f "$L/SUPERVISOR_STOP"
     echo "$(date -u +%FT%TZ) start arch $ARCH rev $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) chips $CHIPS args $*" >> "$L/events.log"
+    # A running tmux server would start the session with its own environment: pass TT_* and PEARL_* explicitly.
+    tenv=()
+    while IFS= read -r kv; do tenv+=(-e "$kv"); done < <(env | grep -E '^(TT_|PEARL_)[A-Za-z0-9_]*=')
     # shellcheck disable=SC2086
-    tmux new-session -d -s "$SESSION" \
+    tmux new-session -d -s "$SESSION" "${tenv[@]}" \
         "$(printf '%q ' "$PY" "$ROOT/miner/py/supervisor.py" --config "$CFG" --root "$ROOT" --python "$PY" --logdir "$L") --chips $CHIPS ${PEARL_SUP_ARGS:-} -- $*; echo supervisor exited; sleep 3600"
     echo "started tmux session $SESSION (attach: tmux attach -t $SESSION; status: miner/pearl-miner status)"
     ;;
