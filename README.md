@@ -4,7 +4,7 @@ A mining megakernel for [Pearl](https://github.com/pearl-research-labs/pearl) (P
 
 - **QuietBox (4 Blackhole ASICs, 2 x P300c): 341 TH/s effective on a public pool** (337.4 and 340.8 TH/s on two boxes in the same hour), every share checked by the official verifier before it is sent.
 - **One Blackhole chip: 79-89 TH/s** sustained at its 125 W power limit, depending on the chip (137 TH/s in short bursts at the full 1350 MHz clock).
-- **Wormhole n300 board: 53.6-55.7 TH/s effective on a public pool** (both chips as one process); two boards 109.1 TH/s.
+- **Wormhole n300 board: 53.3-55.7 TH/s effective on a public pool** (both chips as one process); two boards 109.0-109.1 TH/s; a full box of four boards about 218 TH/s (extrapolated, range 208-224).
 - **Expected gross revenue of one QuietBox: about 3.2 PRL, or 4.28 USD, per day** at the difficulty, block reward and price of 2026-12-06 (before pool fee and electricity). It moves with network difficulty and price.
 
 1 TH/s = 10^12 int7 multiply-accumulates per second, the unit pools and the network use.
@@ -31,9 +31,9 @@ Options: `--pool-host HOST` (default `de.pearl.herominers.com`; HeroMiners also 
 - **Hardware**: Tenstorrent Blackhole or Wormhole cards (tested: Blackhole P300c, Wormhole n300).
 - **tt-metal**: built from source, with `TT_METAL_HOME` pointing at it. Tested with upstream tt-metal `b0eb80aa` and `b3101d25` on Blackhole and `36e13683` on Wormhole.
 - **Host**: x86-64 Linux with the Tenstorrent driver (tt-kmd), clang++-20, CMake, Ninja, Python 3.12, git, tmux, and a Rust toolchain from rustup (for the official Pearl binding; distribution cargo 1.75 is too old). Per chip about 1.5-1.7 CPU cores and 3 GB of RAM; a 16-thread host runs four chips. `tt-smi` for board resets after a hang.
-- **Power**: four loaded Blackhole chips draw about 1,050-1,080 W at the board inputs (up to about 1,210 W peak), plus the host; a loaded n300 board draws at least 2 x 84 W of chip power plus its own losses. Size the circuit for it, and bring several machines up one at a time.
+- **Power**: four loaded Blackhole chips draw about 1,050-1,080 W at the board inputs (up to about 1,210 W peak), plus the host; a loaded n300 board draws 2 x 85 W of chip power plus its own losses (estimated 195-215 W at its input); a box of four loaded n300 boards with its host is estimated at 1.13-1.35 kW at the wall (not measured; see [results/wormhole/n300.txt](results/wormhole/n300.txt)). Size the circuit for it, and bring several machines up one at a time.
 
-Tested on: Blackhole P300c, 1 to 4 chips per box on two boxes, firmware bundles 19.15.0.0 and 19.17.1.0; Wormhole n300, firmware bundle 19.16.0.0: exactness, the transcript, a single chip, and one and two boards on the pool, with both chips of a board driven by one process as a 1 x 2 mesh. The 8-chip (four-board) Wormhole configuration has not been measured. The Wormhole numbers come from the development tree; this repository's Wormhole path (same device code and mesh mode, restructured host scripts) has not yet been re-run on Wormhole hardware.
+Tested on: Blackhole P300c, 1 to 4 chips per box on two boxes, firmware bundles 19.15.0.0 and 19.17.1.0; Wormhole n300, firmware bundle 19.16.0.0: exactness, the transcript, a single chip, and one and two boards offline and on the pool with this repository's tree (`mine.sh --dry-run`, `smoke_test.sh`, the offline bench and `pearl-miner start`/`stop`), with both chips of a board driven by one process as a 1 x 2 mesh. The 8-chip (four-board) Wormhole configuration has not been measured.
 
 ## Comparison with NVIDIA GPUs
 
@@ -41,12 +41,12 @@ Tenstorrent bars are measured here; GPU bars are third-party figures (WhatToMine
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/hashrate-dark.png">
-  <img alt="Hashrate per device: Blackhole chip 84-88, P300 board 168-173, QuietBox 341, n300 board 54-56 TH/s, Wormhole box of 4 n300 about 218 TH/s extrapolated; RTX 5090 415-444, RTX 4090 235-330, RTX 4070 Ti 142-168, RTX 3090 110-125, RTX 4070 105-115 TH/s" src="docs/img/hashrate-light.png">
+  <img alt="Hashrate per device: Blackhole chip 79-89, P300 board 168-173, QuietBox 341, n300 board 53-56 TH/s, Wormhole box of 4 n300 about 208-224 TH/s extrapolated; RTX 5090 415-444, RTX 4090 235-330, RTX 4070 Ti 142-168, RTX 3090 110-125, RTX 4070 105-115 TH/s" src="docs/img/hashrate-light.png">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/efficiency-dark.png">
-  <img alt="Efficiency at device input power in TH/s per W: Blackhole 0.32-0.34 (0.69 on the core rail alone); Wormhole input power not measured (0.32 on the core rail); GPUs 0.62-0.89 at reported power" src="docs/img/efficiency-light.png">
+  <img alt="Efficiency at device input power in TH/s per W: Blackhole 0.30-0.34 (0.69 on the core rail alone); Wormhole input power not measured (0.32 on the core rail); GPUs 0.62-0.89 at reported power" src="docs/img/efficiency-light.png">
 </picture>
 
 <picture>
@@ -56,18 +56,18 @@ Tenstorrent bars are measured here; GPU bars are third-party figures (WhatToMine
 
 | device | TH/s | power (W) | TH/s per W | gross USD/day |
 |---|---:|---:|---:|---:|
-| Blackhole chip (1 ASIC) | 84-88 | ~264 input (124 core rail) | 0.32-0.34 (0.69 core) | 1.05-1.11 |
+| Blackhole chip (1 ASIC) | 79-89 | ~264 input (124 core rail) | 0.30-0.34 (0.69 core) | 0.99-1.12 |
 | P300 board (2 ASICs) | 168-173 | 527 input (248 core rail) | 0.32-0.33 (0.69 core) | 2.11-2.18 |
 | QuietBox (4 ASICs) | 341 | 1,054 input (495 core rail) | 0.32 (0.69 core) | 4.28 |
-| n300 board (2 ASICs) | 53.6-55.7 | input not measured (168 core rail) | - (0.32 core) | 0.67-0.70 |
-| Wormhole box, 4 x n300 (8 ASICs), *extrapolated* | *about 218* | input not measured (672 core rail) | - (0.32 core) | *about 2.74* |
+| n300 board (2 ASICs) | 53.3-55.7 | input not measured (168 core rail) | - (0.32 core) | 0.67-0.70 |
+| Wormhole box, 4 x n300 (8 ASICs), *extrapolated* | *about 218 (208-224)* | input not measured (680 core rail; wall estimate 1,130-1,350 with host) | - (0.32 core) | *about 2.74 (2.61-2.81)* |
 | RTX 5090 | 415-444 | 560-571 | 0.74-0.79 | 5.21-5.57 |
 | RTX 4090 | 235-330 | 370-450 | 0.73-0.89 | 2.95-4.14 |
 | RTX 4070 Ti | 142-168 | 190-256 | 0.66-0.75 | 1.78-2.11 |
 | RTX 3090 | 110-125 | 200 | 0.62 | 1.38-1.57 |
 | RTX 4070 | 105-115 | 130 | 0.88 | 1.32-1.44 |
 
-The Wormhole box row is an extrapolation, not a measurement: 2 x the measured two-board pool rate (109.1 TH/s). The four-board configuration was started but could not be measured because the site's electrical circuit could not carry the load.
+The Wormhole box row is an extrapolation, not a measurement: 2 x the measured two-board pool rate (109.0 TH/s with this repository's tree), range 4 x the slower board less 2 % to 4 x the faster board; the offline basis gives 2 x 110.9 = 221.9. The four-board configuration was started but could not be measured because the site's electrical circuit could not carry the load.
 
 Revenue: PRL/day = H x 86400 x R / (D x 2^48), with H in MAC/s, difficulty D = 68,794,495 and block reward R = 2,115.1 PRL (WhatToMine, 2026-12-06), price 1.33 USD (HeroMiners API, same day). Gross, before pool fee and electricity ([results/network.csv](results/network.csv), [PROTOCOL.md](docs/PROTOCOL.md) section 20). No public Pearl figures were found for data-centre GPUs, and no public list price for the P300c, so cost per TH/s is left out.
 
@@ -87,6 +87,8 @@ In short: one RTX 5090 is faster than a whole QuietBox, and per watt of input po
 | second QuietBox on a pool | **340.8 TH/s** effective | independent machine, firmware 19.17.1.0; one steady hour, 232 of 232 shares accepted; 1,077 W board input (1,207 W max) |
 | Wormhole n300 board on a pool | **53.55 TH/s** effective | both chips as one 1 x 2 mesh process, 28 min, 84 + 84 W chip power, ASIC 48 / 45 C |
 | two n300 boards on a pool | **109.1 TH/s** effective (53.4 + 55.7) | 29 min, 4 x 84 W = 336 W chip power, ASIC at most 50 C; 26 shares accepted, 0 rejected, 0 invalid |
+| two n300 boards, this repository's tree | **109.0 TH/s** on the pool (53.3 + 55.7), 110.9 offline | pool: 4.2 min after warm-up, per-minute 52.4-56.0 per board, 4 of 4 shares accepted; offline: 5 min, 220 of 220 shares verified, completeness 14 of 14 |
+| one n300 board offline, this repository's tree | 54.3 TH/s | 20 min, 442 of 442 shares verified, completeness 25 of 25, 84 + 84 W chip power, ASIC 49 / 45 C |
 | one Wormhole chip on a pool | 26.1 TH/s effective | L chip alone; 10 of 10 shares accepted |
 
 Every share is verified locally with the official verifier before submission (3,228 of 3,228 in the long pool run). Chips differ: on the second box one chip's leakier silicon holds it at the 800 MHz minimum clock under the same 125 W limit, so it mines about 79 instead of about 86 TH/s. Conditions, full tables and the files behind each number: [docs/RESULTS.md](docs/RESULTS.md), [results/](results/).

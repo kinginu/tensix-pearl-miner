@@ -181,10 +181,10 @@ def main():
     ndate = net["price"]["fetch_date"]
     src = (f"GPU figures: WhatToMine GPU table, krig-miner and open-pearl-miner READMEs, fetched {gdate} "
            "(results/gpu_reference.csv); ranges show where sources disagree.")
-    ours = ("Tenstorrent: Blackhole = effective pool rate of a QuietBox (2 x P300c), chip and board = range over its "
-            "chips and boards; n300 = effective pool rate of one board (both chips as one mesh process), range over the "
-            "board runs of 28-29 min. Wormhole box (8 ASICs) = extrapolated as 2 x the measured two-board pool rate "
-            "(109.1 TH/s); the 8-chip configuration was not measured.")
+    ours = ("Tenstorrent: Blackhole = effective pool rate of a QuietBox (2 x P300c); chip = range over the chips of two "
+            "boxes, board = range over the boards of one box; n300 = effective pool rate of one board (both chips as one "
+            "mesh process), range over the boards. Wormhole box (8 ASICs) = extrapolated from the measured two-board pool "
+            "rate (2 x 109.0 TH/s, range 208-224); the 8-chip configuration was not measured.")
     power = ("Power: device input power. Blackhole: firmware board 12 V input, 1,054 W for 4 chips (chip = 1/4, board "
              "= 1/2); GPUs: board power reported by the source.\nHost power is not included anywhere. Wormhole board "
              "input power was not measured (no firmware reading). Wormhole box (8 ASICs): extrapolated from the two-board "
@@ -196,7 +196,7 @@ def main():
                ours + "\n" + src, mode, estimate=True)
         figure("efficiency", "Pearl V3 efficiency at device input power (TH/s per W)",
                [(rows_for("efficiency", tt, gpus, net), "TH/s per W")],
-               power + " Core rail only (VCORE or TDP reading, marker): Blackhole 0.69, Wormhole 0.32 (2 x 84 W per board).\n" + src, mode,
+               power + " Core rail only (VCORE or TDP reading, marker): Blackhole 0.69, Wormhole 0.32 (2 x 84-85 W per board).\n" + src, mode,
                width=10.0, core_marker=True, estimate=True)
         figure("revenue", f"Pearl V3 gross revenue at the difficulty and price of {ndate}",
                [(rows_for("revenue", tt, gpus, net), "USD per day per device"),

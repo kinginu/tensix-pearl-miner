@@ -107,7 +107,7 @@ Temperature: at the cap each +1 C of ASIC temperature lowers the clock by 3.6-5.
 
 ## 7. Wormhole (n300)
 
-Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-12-02 to 2026-12-05, in the development tree. This repository's restructured Wormhole path uses the same device code and mesh mode but has not been re-run on Wormhole hardware. File: `results/wormhole/n300.txt`.
+Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-12-02 to 2026-12-05 in the development tree and on 2026-12-07 with this repository's tree (build, tests, `mine.sh --dry-run`, `smoke_test.sh`, offline bench, pool start and stop; rows marked "this tree"). File: `results/wormhole/n300.txt`.
 
 | quantity | result |
 |---|---|
@@ -125,6 +125,11 @@ Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-1
 | one L chip on a pool | 26.1 TH/s effective, 10 of 10 shares accepted |
 | **one board on a pool** (L + R mesh) | **53.55 TH/s** effective over 28 min, 84 + 84 W, ASIC 48 / 45 C |
 | **two boards on a pool** (4 chips) | **109.1 TH/s** effective (53.4 + 55.7) over 29 min, 4 x 84 W = 336 W chip power, ASIC at most 50 C; 26 shares accepted, 0 rejected, 0 invalid |
+| one board offline, this tree | 54.32 TH/s (53.88 valid tiles only), 20 min, 442 / 442 shares verified, completeness 25 / 25; L 599 MHz 84.4 W 48.7 C, R 640 MHz 84.4 W 44.5 C |
+| two boards offline, this tree | 110.94 TH/s (54.29 + 56.65), 5 min, 220 / 220 shares verified, completeness 14 / 14 |
+| one board on a pool, this tree | 53.48 TH/s over 4 min after warm-up, per-minute 53.1-53.6, 2 / 2 shares accepted |
+| two boards on a pool, this tree | **109.02 TH/s** (53.31 + 55.71) over 4.2 min after warm-up, per-minute 52.4-56.0 per board, 4-5 job switches per board (1 new block), 4 / 4 shares accepted; host 4.5 of 32 CPU threads busy |
+| four boards (8 chips), *extrapolated* | *about 218 TH/s, range 208-224* (2 x the two-board pool rate; low end 4 x the slower board less 2 % for thermal coupling, high end 4 x the faster board); offline basis 221.9 |
 | four boards (8 chips) | not measured: started, but the site's electrical circuit could not carry the additional load |
 | efficiency | 0.32-0.33 TH/s per W on the core rail (TDP reading); board input power is not available from this firmware |
 
@@ -135,5 +140,7 @@ Core-count sweep at the 85 W limit (L chip, Tensix dispatch): 56 cores 26.49 TH/
 Cycle efficiency at the cap: the configuration with the row leader's NCRISC hashing 3 faces runs 8.6 % more MACs per cycle and 0.8 % more MACs per second, because the firmware lowers the clock by almost as much; removing BLAKE3 completely (a diagnostic, wrong hashes) gains 1.7 %.
 
 Operations: on the four-board host, a reset of one n300 left that board unable to open (Ethernet heartbeat timeout) and only a reset of all boards recovered it, so the supervisor stops every board and resets all of them after a hang.
+
+Power (2026-12-07, no wall meter; RAPL and IPMI need root, and firmware 19.16 publishes no board input or 12 V rail reading). Measured chip core-rail power: about 72 W for all eight chips idle with the devices closed, 44-47 W per board with the device opened and idle (the clock goes to 1000 MHz), 168-170 W per loaded board, 680 W for eight loaded chips (read for 50 s on 2026-12-05). Estimated: 195-215 W per loaded board at its input and 50-70 W idle (voltage-regulator losses, GDDR6, Ethernet, fans), 100-150 W for the host idle plus 10-30 W loaded, 92 % power-supply efficiency; wall power about 330-470 W idle, 530-700 W with one loaded board, 740-920 W with two, **1,130-1,350 W with four (11.3-13.5 A at 100 V)**. Two wall-meter readings would settle it: idle with the devices closed, and two boards mining; per board = (P_two_boards - P_idle) / 2, four boards about P_idle + 4 x per board.
 
 Not measured: the 8-chip configuration, pool mining over many hours, board input power.
