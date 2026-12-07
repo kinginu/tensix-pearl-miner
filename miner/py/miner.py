@@ -71,7 +71,7 @@ class Device:
         self.hits = [np.zeros(2 * self.ncores * self.hp // 4, np.uint32) for _ in range(2)]
         self.prof = [np.zeros(2 * self.ncores * 16, np.uint32) for _ in range(2)]
 
-    TEL_KEYS = ("aiclk", "vcore_mv", "tdp_w", "tdc_a", "asic_c", "board_c", "fan", "throttler")
+    TEL_KEYS = ("aiclk", "vcore_mv", "tdp_w", "tdc_a", "asic_c", "board_c", "fan", "throttle_c")
 
     def telemetry(self):
         """Firmware telemetry of every chip of this process (also the Wormhole R chip), one dict per chip; [] if unavailable."""
@@ -261,6 +261,7 @@ def run_timing(dev: Device, args, out):
 
 
 def run_mine(dev: Device, args, out, logdir):
+    t_tel = 0.0
     macs_pass = args.m * dev.n * pc.DPL
     tiles_pass = (args.m // 16) * (dev.n // 16)
     share_nbits = pc.share_nbits(1.0 / args.share_interval, args.nominal_tmacs * 1e12)
@@ -345,6 +346,13 @@ def run_mine(dev: Device, args, out, logdir):
                        gen_ms=me["gen_ms"], dev_hits=total, overflow=overflow, shares=len(shares), comps=prof["comps"])
             out.write(json.dumps(rec) + "\n")
             t_prev = t_done
+            if dev.has_tel and t_done - t_tel >= 1.0:   # firmware telemetry about once a second (Wormhole: also the R chip)
+                tel, t_tel = dev.telemetry(), t_done
+                out.write(json.dumps(dict(kind="tel", t=round(t_done, 2), chips=tel)) + "\n")
+                hot = [c["asic_c"] for c in tel if c["asic_c"] > args.max_temp_c]
+                if hot and t_end > time.time():
+                    log_event(f"ASIC at {max(hot):.1f} C (limit {args.max_temp_c} C): draining and closing")
+                    t_end = t_job_end = time.time()
             if submit_next:
                 g = gen.join()
                 g["ctr"] = ctr_global + nxt
@@ -406,6 +414,7 @@ def main():
     ap.add_argument("--b-threads", type=int, default=8)
     ap.add_argument("--run-seed", type=int, default=1)
     ap.add_argument("--pass-timeout", type=float, default=30)
+    ap.add_argument("--max-temp-c", type=float, default=85, help="mine: drain and close if a chip's firmware ASIC temperature exceeds this")
     ap.add_argument("--stop-file", default="", help="mine: drain and close cleanly once this file exists")
     ap.add_argument("--logdir", default=os.path.join(pc.ROOT, "logs", "offline"))
     ap.add_argument("--tag", default="run")

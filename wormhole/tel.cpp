@@ -13,7 +13,7 @@
 #include <umd/device/tt_device/tt_device.hpp>
 #endif
 
-// out[0..7]: aiclk MHz, vcore mV, TDP W, TDC A, ASIC C, board C, fan %, raw throttler word (WH telemetry tag 27); -1 = n/a
+// out[0..7]: aiclk MHz, vcore mV, TDP W, TDC A, ASIC C, board C, fan %, thermal throttle limit C; -1 = n/a
 extern "C" int pb_tel_chip(int chip_id, double* out) {
     auto* d = tt::tt_metal::MetalContext::instance().get_cluster().get_driver()->get_tt_device(chip_id);
     if (!d) return -1;
@@ -27,7 +27,6 @@ extern "C" int pb_tel_chip(int chip_id, double* out) {
     out[5] = v(f->get_board_temperature());
     auto fans = f->get_fan_speeds();
     out[6] = fans.empty() ? -1.0 : v(fans[0]);
-    auto* r = d->get_firmware_telemetry_reader();
-    out[7] = r && r->is_entry_available(27) ? (double)r->read_entry(27) : -1.0;
+    out[7] = v(f->get_thm_limit_throttle());
     return 0;
 }

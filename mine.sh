@@ -102,16 +102,20 @@ fi
 # 3. tt-metal and host tools.
 need_tt_metal
 say "tt-metal: $TT_METAL_HOME"
+PY="$ROOT/.venv/bin/python"
+VENV_OK=0
+[ -x "$PY" ] && "$PY" -c "import numpy, blake3, pearl_mining" 2>/dev/null && VENV_OK=1
 missing=""
-for t in python3.12 cmake ninja tmux git cargo "${CXX:-clang++-20}"; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
+tools="cmake ninja tmux git ${CXX:-clang++-20}"
+[ "$VENV_OK" = 1 ] || tools="python3.12 cargo $tools"   # only needed to create the Python environment
+for t in $tools; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
 if [ -n "$missing" ]; then
     msg="missing host tools:$missing (see Requirements in README.md; Rust via https://rustup.rs)"
     if [ "$DRY" = 1 ]; then echo "warning: $msg"; else die "$msg"; fi
 fi
 
 # 4. Python environment with the official Pearl binding (first run only).
-PY="$ROOT/.venv/bin/python"
-if [ -x "$PY" ] && "$PY" -c "import numpy, blake3, pearl_mining" 2>/dev/null; then
+if [ "$VENV_OK" = 1 ]; then
     say "Python environment: ready"
 else
     say "Python environment: creating .venv and building the official Pearl binding (first run, a few minutes)"
