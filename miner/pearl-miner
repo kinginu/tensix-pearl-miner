@@ -51,7 +51,8 @@ status)
 stop)
     touch "$L/SUPERVISOR_STOP"
     echo "$(date -u +%FT%TZ) stop" >> "$L/events.log"
-    pat="$ROOT/miner/py/(supervisor|pool_miner|pool_client).py"
+    # python processes only: the tmux server's command line holds the supervisor path too
+    pat="^[^ ]*python[^ ]* $ROOT/miner/py/(supervisor|pool_miner|pool_client).py"
     for _ in $(seq 1 180); do
         pgrep -f "$pat" >/dev/null || break
         sleep 5
