@@ -1,12 +1,14 @@
 # wormhole: device side for Wormhole (n300, n150)
 
-The Wormhole counterpart of [`blackhole/`](../blackhole/): the same pass schedule, transcript and hashing, built for the Wormhole instruction set and grid. Build, run and pool mining go through the shared entry point (`../mine.sh`, `miner/pearl-miner`), exactly as on Blackhole. Status: exact on silicon (both chips of an n300, golden mode) and measured in offline runs; sustained multi-chip pool mining is still being measured.
+The Wormhole counterpart of [`blackhole/`](../blackhole/): the same pass schedule, transcript and hashing, built for the Wormhole instruction set and grid. Build, run and pool mining go through the shared entry point (`../mine.sh`, `miner/pearl-miner`), exactly as on Blackhole. Status: verified on hardware in the development tree: exactness (each chip, and both chips of a board as a mesh, golden mode), the transcript, a single chip, and one and two n300 boards mining on a pool. The restructured host scripts of this repository (per-board units in `miner/env.sh`, the supervisor's all-board reset) have not yet been re-run on Wormhole hardware; the device code is the one that was measured.
+
+**One process per n300 board.** Two processes cannot share an n300: the second waits on the device lock until the first exits. The miner therefore opens each board once and drives its L (PCIe) and R (Ethernet) chips as a 1 x 2 mesh (`PEARL_MESH=1x2`, set by `miner/env.sh`). On Wormhole, `--chips` / `PEARL_CHIPS` count boards.
 
 ## Layout
 
 | path | role |
 |---|---|
-| `dev.cpp` | device library for the Python driver: program setup, two command queues, two slots; `PB_DISPATCH_ETH=1` (set by the scripts) puts dispatch on Ethernet cores, which the R chip needs and which gives 8 x 8 worker cores on both chips |
+| `dev.cpp` | device library for the Python driver: program setup, two command queues, two slots; `PB_DISPATCH_ETH=1` (set by the scripts) puts dispatch on Ethernet cores, which the R chip needs and which gives 8 x 8 worker cores on both chips; `PEARL_MESH=1x2` drives both chips of a board from one process; `PB_PSPLIT=L,R` sets the panels per chip of the mesh |
 | `tel.cpp` | firmware telemetry (clock, voltage, power, current, temperatures) through tt-metal's own UMD cluster; it also covers the R chip, which has no hwmon entry |
 | `kernels/` | `compute.cpp`, `reader.cpp`, `writer.cpp` (same roles as on Blackhole) |
 | `transcript_wh.h` | the SFPU transcript rewritten for the Wormhole instruction set (differences below) |
@@ -14,19 +16,28 @@ The Wormhole counterpart of [`blackhole/`](../blackhole/): the same pass schedul
 
 The exactness and transcript probes for Wormhole are in [`probes/wormhole/`](../probes/wormhole/).
 
-## Measured (n300, offline)
+## Measured (n300, development tree)
 
 | quantity | result |
 |---|---|
-| exactness | golden mode: every hash tile of 3 nonces equal to the reference model on the L chip and the R chip |
-| one board, L + R together | **57.3 TH/s** (27.8 + 29.5), 150 s timing runs |
-| power | each chip at its firmware TDP of 85 W, 109-111 A, 770-780 mV, 44-46 C; clock 618-666 MHz of 1000 MHz |
-| efficiency | 0.33-0.35 TH/s per W on the core rail; board input power not measured |
+| exactness | golden mode: every hash tile of 3 nonces equal to the reference model on the L chip and on the R chip, and on a whole board as a 1 x 2 mesh (73,728 hash tiles per nonce) |
+| one chip alone, timing mode | L 27.83 TH/s (618 MHz), R 29.45 TH/s (666 MHz) |
+| one board, 1 x 2 mesh, timing mode | 52.88 TH/s with an equal panel split, **54.50 TH/s** with 31 (L) / 33 (R) panels |
+| one L chip on a pool | 26.1 TH/s effective, 10 of 10 shares accepted |
+| one board on a pool | **53.55 TH/s** effective over 28 min, 84 + 84 W chip power, ASIC 48 / 45 C |
+| two boards on a pool | **109.1 TH/s** effective (53.4 + 55.7) over 29 min, 4 x 84 W = 336 W, ASIC at most 50 C; 26 shares accepted, 0 rejected, 0 invalid |
+| four boards (8 chips) | not measured: the site's electrical circuit could not carry the additional load |
+| limits | per-ASIC TDP 85 W binds; TDC 160 A and the 75 C thermal limit do not; firmware bundle 19.16.0.0 |
+| efficiency | 0.32-0.33 TH/s per W on the core rail; board input power is not available from this firmware |
 | fewer cores at a higher clock | always slower at the 85 W limit (26.5 TH/s with 56 cores, 22.1 with 32) |
 
 Files: [results/wormhole/n300.txt](../results/wormhole/n300.txt), [docs/RESULTS.md](../docs/RESULTS.md) section 7.
 
-The R chip runs about 7 % faster than the L chip at the same 85 W (silicon spread), and the L and R chips running together do not slow each other: A' and B' transport over the board's Ethernet link does not limit the R chip.
+Correction: an earlier version gave 57.3 TH/s for "L + R together". Those runs were sequential, not simultaneous (see above).
+
+The R chip runs about 7 % faster than the L chip at the same 85 W (silicon spread). In a mesh both chips finish a pass together, so the board runs at the pace of the slower chip; giving the R chip more panels (`PEARL_PSPLIT="0=31,33"` for board 0, see [miner/README.md](../miner/README.md)) recovers most of the difference. The best split can differ per board.
+
+Resets: on a four-board host a reset of one n300 left that board unable to open (Ethernet heartbeat timeout), and only a reset of all boards recovered it. After a hang the supervisor therefore stops every board and then resets all of them (`tt-smi -r`), at most once per hour; otherwise everything stays stopped.
 
 ## Wormhole vs Blackhole in the transcript code
 

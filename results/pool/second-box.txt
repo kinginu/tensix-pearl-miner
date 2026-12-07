@@ -1,0 +1,21 @@
+Second Blackhole QuietBox (an independent machine: 2 x P300c, 4 ASICs), pool mining on HeroMiners, one steady hour,
+2026-12. Firmware bundle 19.17.1.0; limits as on the first box: TDP 125 W per ASIC, board power limit 550 W.
+Effective rate = all hash tiles processed x 256 x 4096 MAC / wall time.
+
+chip   T MAC/s effective   aiclk MHz   ASIC C
+0      89.3                908         71.8
+1      78.8                803         75.5
+2      87.2                887         70.9
+3      85.5                869         74.0
+box    340.8
+
+Shares: 232 of 232 accepted since the start of that box's run.
+Board input power (firmware INPUT_POWER of both boards): 1,077 W mean, 1,207 W max; about 470 W of it is drawn when
+idle with the devices open.
+The first box did 337.4 T MAC/s in the same hour.
+
+Chip 1 sits at the 800 MHz minimum clock: its leakier silicon reaches the 125 W limit at a lower clock than the other
+three, so it mines about 79 instead of about 86 T MAC/s: chip-to-chip variation in the silicon.
+
+The kernels also build and run on a newer tt-metal (commit b3101d25), whose tree already contains the [[nodiscard]]
+fix.

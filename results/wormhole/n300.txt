@@ -1,13 +1,39 @@
-Wormhole n300, 2026-12-05 (UTC), offline timing mode (m 16384, 32 panels), one process per chip, Ethernet dispatch
-(8 x 8 = 64 worker cores on both chips). Firmware telemetry through UMD; W is the firmware TDP reading (core rail).
-Firmware limits on every chip: TDP 85 W, TDC 160 A, throttle 75 C, aiclk max 1000 MHz.
+Wormhole n300, 2026-12-05 (UTC), offline timing mode (m 16384, 32 panels), Ethernet dispatch (8 x 8 = 64 worker
+cores on both chips). Firmware telemetry through UMD; W is the firmware TDP reading (core rail). Firmware bundle
+19.16.0.0; limits on every chip: TDP 85 W, TDC 160 A, throttle 75 C, aiclk max 1000 MHz. The TDP binds; TDC and the
+thermal limit do not.
+
+One chip per process:
 
 run                     T MAC/s  aiclk MHz  W     A    mV   ASIC C  T MAC/J
 L chip alone            27.83    618        85.5  109  780  45.6    0.326
 R chip alone            29.45    666        85.0  111  770  44.3    0.346
-L + R together: L       27.83    623        84.9  109  779  45.7    0.328
-L + R together: R       29.48    665        84.9  110  770  44.1    0.347
-one board (L + R)       57.31
+
+Correction: an earlier version of this file listed "L + R together" (57.31 per board). Those two runs were
+sequential, not simultaneous: two processes cannot share one n300 board (the second waits on the device lock until
+the first exits). Both chips of a board must be driven by ONE process as a 1 x 2 mesh.
+
+One process per board, both chips as a 1 x 2 mesh (timing mode, board 0):
+
+panels per chip (L / R)   T MAC/s per board
+32 / 32 (equal)           52.88
+31 / 33                   54.50
+The mesh couples both chips to the slower one; giving the faster R chip more panels (PB_PSPLIT) recovers most of it.
+Golden mode in mesh mode: exact (every hash tile of 3 nonces equal to the reference model, 73,728 hash tiles per
+nonce), with the equal and the 31 / 33 split.
+
+Pool mining (HeroMiners, worker on the same wallet, development tree; effective rate = all tiles processed / wall time):
+
+configuration                         wall     T MAC/s effective   shares accepted / rejected / invalid   chip power        ASIC C
+one L chip alone                      -        26.1                10 / 0 / 0                             -                 -
+one board (L + R mesh)                28 min   53.55               -                                      84 + 84 W         48 / 45
+two boards (4 chips), 2 processes     29 min   109.1 (53.4 + 55.7) 26 / 0 / 0 in total                    4 x 84 W = 336 W  max 50
+four boards (8 chips)                 started, NOT measured: the site's electrical circuit could not carry the load
+
+Board input power is not available from this firmware; only chip (core-rail) power is known.
+
+Operational note: on the 4-board host a reset of a single n300 left that board unable to open (Ethernet heartbeat
+timeout); only a reset of all boards recovered it. The supervisor therefore stops every board and resets all of them.
 
 Core-count sweep, L chip, Tensix dispatch (8 x 7 = 56 workers maximum), 150 s each:
 
@@ -21,6 +47,6 @@ grid   cores  T MAC/s  MHz  W     A    mV   ASIC C  T MAC/J
 
 Power fit over the six points (rms 1.5 W): P = 2.96 mW/(core MHz V^2) x cores x f x V^2 + 40.4 W/V^2 x V^2.
 
-Exactness: golden mode (every hash tile of 3 nonces vs the reference model, m 512, 3 panels) gives 0 bad tiles and
-equal hit lists on the L chip and on the R chip with Ethernet dispatch, and with every configuration listed in
-wormhole/README.md. Board input power was not measured.
+Exactness, one chip per process: golden mode (every hash tile of 3 nonces vs the reference model, m 512, 3 panels)
+gives 0 bad tiles and equal hit lists on the L chip and on the R chip with Ethernet dispatch, and with every
+configuration listed in wormhole/README.md. Board input power was not measured.

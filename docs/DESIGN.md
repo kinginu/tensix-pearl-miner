@@ -86,7 +86,7 @@ One compression costs 909 cycles on NCRISC (unrolled, Zbb `ror`). At k = 4160 th
 ## 9. Pool client and supervisor
 
 - `miner/py/pool_client.py`: the only network connection. Stratum "object" dialect (PROTOCOL.md section 19), TLS, reconnect with backoff, submits only for the latest job, local Unix socket for the chip miners.
-- `miner/py/pool_miner.py`: one process per chip; jobs from the pool client, the offline driver's device path, B' prefetch during the job-switch drain. Nonce = 63-bit counter, chip id and 4 random bytes per process start, so neither several chips nor a restarted chip ever commit the same A on one header.
+- `miner/py/pool_miner.py`: one process per chip (Wormhole: per n300 board, both chips as a 1 x 2 mesh); jobs from the pool client, the offline driver's device path, B' prefetch during the job-switch drain. Nonce = 63-bit counter, chip id and 4 random bytes per process start, so neither several chips nor a restarted chip ever commit the same A on one header.
 - `miner/py/supervisor.py`: restarts with backoff; a hang (rc 124 or a stalled heartbeat) stops the board partner cleanly and resets only that board pair with `tt-smi` (at most once per pair per hour); any ASIC above 85 C or a rising thermal-trip count stops every chip and writes `THERMAL_HALT`; it never sends SIGKILL.
 
 ## 10. Why the sustained rate is power-bound

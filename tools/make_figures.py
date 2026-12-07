@@ -7,7 +7,8 @@ Inputs: results/tenstorrent_measured.csv (our measurements), results/gpu_referen
 figures, one row per source), results/network.csv (difficulty, block reward, price).
 Every figure shows the same devices in the same order. Power basis everywhere: the device's input power (Tenstorrent:
 board 12 V input from the firmware; GPUs: the board power the source reports). Core-rail efficiency of the
-Tenstorrent chips appears only as a secondary marker.
+Tenstorrent chips appears only as a secondary marker. Rows with basis "extrapolated" are drawn as estimates (light
+fill, dashed outline) and say so in their label.
 Revenue: PRL/day = H * 86400 * R / (D * 2^48), H in MAC/s, D the node difficulty ratio, R the block reward.
 """
 
@@ -32,11 +33,11 @@ OUT = os.path.join(ROOT, "docs", "img")
 
 # Categorical slots 1 and 2 of the reference palette, stepped per mode; text, grid and surface tokens per mode.
 THEMES = {
-    "light": dict(surface="#ffffff", text="#191919", text2="#666666", grid="#e7e7e7", ours="#257de0", theirs="#f47230"),
-    "dark": dict(surface="#191919", text="#efefef", text2="#9c9c9c", grid="#303030", ours="#338ced", theirs="#e76624"),
+    "light": dict(surface="#ffffff", text="#191919", text2="#666666", grid="#e7e7e7", ours="#257de0", theirs="#f47230", est="#d3e5f9"),
+    "dark": dict(surface="#191919", text="#efefef", text2="#9c9c9c", grid="#303030", ours="#338ced", theirs="#e76624", est="#1f3550"),
 }
 HATCH = "////"
-TT_ROWS = ("qb_chip", "p300", "quietbox", "n300")   # figure order of our devices
+TT_ROWS = ("qb_chip", "p300", "quietbox", "n300", "wh_box")   # figure order of our devices
 
 
 def read(name):
@@ -64,7 +65,7 @@ def usd_per_day(ths, net):
 
 
 def rows_for(metric, tt, gpus, net):
-    """[(label, lo, hi, ours, value_text, marker)] top to bottom; lo None = no bar (value not measured)."""
+    """[(label, lo, hi, ours, value_text, marker, estimate)] top to bottom; lo None = no bar (value not measured)."""
     rows = []
     for key in TT_ROWS:
         r = tt[key]
@@ -80,7 +81,7 @@ def rows_for(metric, tt, gpus, net):
             lo, hi = (usd_per_day(hlo, net), usd_per_day(hhi, net)) if hlo else (usd_per_day(h, net), None)
         elif metric == "per_kwh":
             lo = usd_per_day(h, net) / (pin * 24 / 1000) if pin else None
-        rows.append((r["figure_label"], lo, hi, True, mark))
+        rows.append((r["figure_label"], lo, hi, True, mark, r.get("basis") == "extrapolated"))
     for g, rs in gpus.items():
         v = []
         for r in rs:
@@ -93,29 +94,33 @@ def rows_for(metric, tt, gpus, net):
                 v.append(usd_per_day(h, net))
             elif metric == "per_kwh" and p:
                 v.append(usd_per_day(h, net) / (p * 24 / 1000))
-        rows.append((g, min(v), max(v), False, None))
+        rows.append((g, min(v), max(v), False, None, False))
     fmt = {"hashrate": "{:.0f}", "efficiency": "{:.2f}", "revenue": "${:.2f}", "per_kwh": "${:.2f}"}[metric]
     out = []
-    for label, lo, hi, ours, mark in rows:
+    for label, lo, hi, ours, mark, est in rows:
         if hi is not None and abs(hi - lo) < 1e-9 * max(1, abs(hi)):
             hi = None
         if lo is None:
             txt = "input power not measured"
         else:
             txt = fmt.format(lo) if hi is None else f"{fmt.format(lo)}–{fmt.format(hi).lstrip('$')}"
-        out.append((label, lo, hi, ours, txt, mark))
+            txt = ("≈" + txt) if est else txt
+        out.append((label, lo, hi, ours, txt, mark, est))
     return out
 
 
 def draw(ax, rows, t, xlabel):
     n = len(rows)
-    xmax = max(max(lo or 0, hi or 0, mark or 0) for _, lo, hi, _, _, mark in rows)
-    for i, (label, lo, hi, ours, txt, mark) in enumerate(rows):
+    xmax = max(max(lo or 0, hi or 0, mark or 0) for _, lo, hi, _, _, mark, _ in rows)
+    for i, (label, lo, hi, ours, txt, mark, est) in enumerate(rows):
         y = n - 1 - i
         col = t["ours"] if ours else t["theirs"]
         end = 0
         if lo is not None:
-            ax.barh(y, lo, height=0.36, color=col, edgecolor=t["surface"], linewidth=0, hatch=None if ours else HATCH)
+            if est:   # extrapolated, not measured: light fill and a dashed outline
+                ax.barh(y, lo, height=0.36, color=t["est"], edgecolor=col, linewidth=1.2, linestyle=(0, (3, 2)))
+            else:
+                ax.barh(y, lo, height=0.36, color=col, edgecolor=t["surface"], linewidth=0, hatch=None if ours else HATCH)
             end = lo
             if hi is not None:
                 ax.plot([lo, hi], [y, y], color=col, lw=2, solid_capstyle="butt")
@@ -142,7 +147,7 @@ def draw(ax, rows, t, xlabel):
     ax.set_facecolor(t["surface"])
 
 
-def figure(name, title, panels, foot, mode, width=9.0, core_marker=False):
+def figure(name, title, panels, foot, mode, width=9.0, core_marker=False, estimate=False):
     t = THEMES[mode]
     nrows = max(len(r) for r, _ in panels)
     foot = "\n".join(textwrap.fill(par, int(width * 16.5)) for par in foot.split("\n"))
@@ -152,8 +157,10 @@ def figure(name, title, panels, foot, mode, width=9.0, core_marker=False):
     for ax, (rows, xl) in zip(axes[0], panels):
         draw(ax, rows, t, xl)
     fig.suptitle(title, x=0.012, y=1 - 0.12 / h, ha="left", va="top", color=t["text"], fontsize=12, fontweight="bold")
-    leg = [Patch(facecolor=t["ours"], label="Tenstorrent, measured (this repository)"),
+    leg = [Patch(facecolor=t["ours"], label="Tenstorrent, measured here"),
            Patch(facecolor=t["theirs"], hatch=HATCH, edgecolor=t["surface"], linewidth=0, label="NVIDIA GPU, third-party reported")]
+    if estimate:
+        leg.append(Patch(facecolor=t["est"], edgecolor=t["ours"], linewidth=1.2, linestyle=(0, (3, 2)), label="Tenstorrent, extrapolated"))
     if core_marker:
         leg.append(Line2D([], [], marker="D", ls="none", markersize=7, mfc=t["surface"], mec=t["ours"], mew=2,
                           label="Tenstorrent core rail only"))
@@ -175,25 +182,28 @@ def main():
     src = (f"GPU figures: WhatToMine GPU table, krig-miner and open-pearl-miner READMEs, fetched {gdate} "
            "(results/gpu_reference.csv); ranges show where sources disagree.")
     ours = ("Tenstorrent: Blackhole = effective pool rate of a QuietBox (2 x P300c), chip and board = range over its "
-            "chips and boards; Wormhole n300 = both chips, 150 s offline run.")
+            "chips and boards; n300 = effective pool rate of one board (both chips as one mesh process), range over the "
+            "board runs of 28-29 min. Wormhole box (8 ASICs) = extrapolated as 2 x the measured two-board pool rate "
+            "(109.1 TH/s); the 8-chip configuration was not measured.")
     power = ("Power: device input power. Blackhole: firmware board 12 V input, 1,054 W for 4 chips (chip = 1/4, board "
              "= 1/2); GPUs: board power reported by the source.\nHost power is not included anywhere. Wormhole board "
-             "input power was not measured.")
+             "input power was not measured (no firmware reading). Wormhole box (8 ASICs): extrapolated from the two-board "
+             "pool measurement, not measured.")
     d, r, p = (float(net[k]["value"]) for k in ("difficulty", "block_reward", "price"))
     for mode in THEMES:
         figure("hashrate", "Pearl V3 hashrate per device (TH/s = 10^12 int7 MAC/s)",
                [(rows_for("hashrate", tt, gpus, net), "TH/s, sustained")],
-               ours + "\n" + src, mode)
+               ours + "\n" + src, mode, estimate=True)
         figure("efficiency", "Pearl V3 efficiency at device input power (TH/s per W)",
                [(rows_for("efficiency", tt, gpus, net), "TH/s per W")],
-               power + " Core rail only (VCORE or TDP reading, marker): Blackhole 0.69, Wormhole 0.34.\n" + src, mode,
-               core_marker=True)
+               power + " Core rail only (VCORE or TDP reading, marker): Blackhole 0.69, Wormhole 0.32 (2 x 84 W per board).\n" + src, mode,
+               width=10.0, core_marker=True, estimate=True)
         figure("revenue", f"Pearl V3 gross revenue at the difficulty and price of {ndate}",
                [(rows_for("revenue", tt, gpus, net), "USD per day per device"),
                 (rows_for("per_kwh", tt, gpus, net), "USD per kWh of device input power")],
                f"PRL/day = H x 86400 x R / (D x 2^48); D = {d:,.0f}, R = {r:,.1f} PRL (WhatToMine), price ${p:.2f} "
                f"(HeroMiners API), all {ndate}. Gross: before pool fee and electricity.\n" + power + "\n" + src, mode,
-               width=12.5)
+               width=12.5, estimate=True)
     print("written:", sorted(os.listdir(OUT)))
 
 

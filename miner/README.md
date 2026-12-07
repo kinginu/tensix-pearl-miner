@@ -27,9 +27,9 @@
 ## Chip numbering
 
 - **Blackhole**: chip N is `/dev/tenstorrent/N`; a P300 board is two PCIe devices, chips 2i and 2i+1.
-- **Wormhole**: chips 2b and 2b+1 are the L (PCIe) and R (Ethernet) chips of board b, boards counted in PCI address order (the order tt-metal's `TT_VISIBLE_DEVICES` uses, which need not match `/dev/tenstorrent/N`). An n150 board has only chip 2b. The R chip needs Ethernet dispatch, which the scripts set (`PB_DISPATCH_ETH=1`, 8 x 8 worker cores on both chips).
+- **Wormhole**: the unit is a board, numbered in PCI address order (the order tt-metal's `TT_VISIBLE_DEVICES` uses, which need not match `/dev/tenstorrent/N`); `PEARL_CHIPS`, `--chips`, `chipN/HOLD` and the status table count boards. Two processes cannot share an n300, so one process drives the board's L (PCIe) and R (Ethernet) chips as a 1 x 2 mesh (`PEARL_MESH=1x2`, 64 worker cores per chip with Ethernet dispatch, `PB_DISPATCH_ETH=1`). An n150 board opens as a single chip (untested).
 
-The supervisor treats chips 2i and 2i+1 as one board for holders, hangs and resets. On Wormhole it stops every chip before a board reset.
+On Blackhole the supervisor treats chips 2i and 2i+1 as one board for holders, hangs and resets. On Wormhole it stops every board after a hang and then resets all of them, because a single-board reset on a four-board host left that board unable to open (Ethernet heartbeat timeout).
 
 ## Build
 
@@ -60,6 +60,7 @@ Environment (all optional except `TT_METAL_HOME`):
 | `PEARL_PY` | `.venv/bin/python` | Python with numpy, blake3 and the official `pearl_mining` binding |
 | `PEARL_ALLOWED_HOLDERS` | empty | comma-separated command-line substrings of processes that may hold the chips besides the miners (e.g. a read-only power logger) |
 | `PEARL_TT_SMI` | `tt-smi` | tt-smi used for board resets after a hang |
+| `PEARL_PSPLIT` | equal | Wormhole: panels per chip of each board's mesh, `"BOARD=L,R ..."`, e.g. `"0=31,33"`; L + R must equal 2 x `--panels` (64 by default). 31 / 33 gave 54.50 instead of 52.88 TH/s on one board; the best split differs per board |
 | `PEARL_JIT_CACHE` | `.jitcache` | per-chip JIT cache root |
 
 Pool configuration fields: `host`, `port`, `tls`, `wallet` (your payout address), `worker`, `agent`, `proof_field` (`plain_proof`), `jsonrpc` (`true` for pools that require `"jsonrpc":"2.0"`). The client speaks the plain-proof Stratum dialect of HeroMiners ([PROTOCOL.md](../docs/PROTOCOL.md) section 19).
@@ -73,6 +74,14 @@ Job switches and operation:
 - `LOGDIR/chipN/HOLD` drains and closes chip N and keeps it stopped until the file is removed.
 - `PEARL_SUP_ARGS="--pool2-config CFG --pool2-chips N ..."` runs a second pool session with its own worker name for the listed chips (commas may separate the words of `--pool2-args`, `--pool2-miner-args` and `--pool-args`).
 - `--double-b` keeps two B' buffers so the next B' can upload while the old passes drain (Blackhole only). B' generation, not the upload, ends later than the drain, so it does not shorten switches and is off by default.
+
+## Running on several machines
+
+- **One wallet, one worker name per machine.** Every machine pays to the same address; give each a distinct worker name (`./mine.sh ADDRESS --worker NAME`, or `worker` in the pool configuration) so the pool reports the machines separately.
+- **One supervisor per machine.** Start the miner once per machine (`./mine.sh` or `miner/pearl-miner start`); never two supervisors on one host.
+- **An environment file per machine.** Keep `TT_METAL_HOME`, `PEARL_*` and any `PEARL_ALLOWED_HOLDERS` in a file (for example `pearl.env`) and `source` it before every `mine.sh` or `pearl-miner` command; `pearl-miner start` passes the `TT_*` and `PEARL_*` variables into its tmux session even when a tmux server is already running.
+- **Manual reset of one Blackhole board** with tt-smi 3.x: stop or hold both chips of the pair first, then `tt-smi -r 2,3 --no_reinit` (the two `/dev/tenstorrent` indices of the P300). On Wormhole reset all boards (`tt-smi -r`).
+- **Bring up one machine at a time.** A loaded QuietBox draws over 1 kW at the board inputs; start the next machine only after the previous one runs steadily, and check that the circuit carries the combined load.
 
 ## Offline driver
 

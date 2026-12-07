@@ -1,9 +1,13 @@
-device,figure_label,arch,chips,hashrate_ths,hashrate_lo_ths,hashrate_hi_ths,core_power_w,input_power_w,condition,source_file
-qb_chip,Blackhole chip (1 ASIC),blackhole,1,85.32,83.73,88.40,123.8,263.5,"pool mining, 1.02 h after the faster job switches; mean and range of the 4 chips; input power = box / 4",results/pool/job-switch.txt
-p300,P300 board (2 ASICs),blackhole,2,170.64,167.98,173.30,247.7,527,"same run; mean and range of the 2 boards; input power = box / 2",results/pool/job-switch.txt
-quietbox,QuietBox (4 ASICs),blackhole,4,341.28,,,495.3,1054,"same run, effective rate on the pool; power measured in the 16-min 4-chip offline run (pool operation: 525-536 W per board)",results/pool/job-switch.txt
-n300,"Wormhole n300 board (2 ASICs, short run)",wormhole,2,57.31,,,170.0,,"offline timing mode, short run (150 s), L and R chips together; core rail = 2 x 85 W TDP reading; input power not measured",results/wormhole/n300.txt
-bh_chip_alone,,blackhole,1,92.3,,,124.9,,"12 min offline mining, one chip loaded, ASIC <= 55 C, aiclk 932 MHz mean",results/single-chip/summary-12min.txt
-quietbox_offline,,blackhole,4,348.1,,,495.3,1054,"16 min offline mining, 1195/1195 shares verified",results/multi-chip/summaries.txt
-quietbox_pool_24h,,blackhole,4,328.8,,,,,"23 h 48 min on HeroMiners with the previous job-switch code, 3172/3175 shares accepted",results/pool/pool-run-24h.txt
-bh_chip_burst,,blackhole,1,137.4,,,,,"GEMM + transcript steady state over ~10 ms launches at 1350 MHz, below the power-limit time constant",results/transcript/grid_timing.log
+device,figure_label,arch,chips,hashrate_ths,hashrate_lo_ths,hashrate_hi_ths,core_power_w,input_power_w,condition,source_file,basis
+qb_chip,Blackhole chip (1 ASIC),blackhole,1,85.32,83.73,88.40,123.8,263.5,"pool mining, 1.02 h after the faster job switches; mean and range of the 4 chips; input power = box / 4",results/pool/job-switch.txt,measured
+p300,P300 board (2 ASICs),blackhole,2,170.64,167.98,173.30,247.7,527,same run; mean and range of the 2 boards; input power = box / 2,results/pool/job-switch.txt,measured
+quietbox,QuietBox (4 ASICs),blackhole,4,341.28,,,495.3,1054,"same run, effective rate on the pool; power measured in the 16-min 4-chip offline run (pool operation: 525-536 W per board)",results/pool/job-switch.txt,measured
+n300,n300 board (2 ASICs),wormhole,2,53.55,53.55,55.7,168,,"pool mining (HeroMiners), both chips of a board as one 1x2 mesh process: one board 53.55 effective over 28 min; two boards 53.4 + 55.7 over 29 min; core rail = 2 x 84 W TDP reading; input power not measured",results/wormhole/n300.txt,measured
+wh_box,"Wormhole box, 4 x n300 (8 ASICs), extrapolated",wormhole,8,218.2,,,672,,NOT MEASURED: 2 x the two-board pool result (109.1); the 8-chip configuration could not be run (site circuit); core rail = 8 x 84 W,results/wormhole/n300.txt,extrapolated
+bh_chip_alone,,blackhole,1,92.3,,,124.9,,"12 min offline mining, one chip loaded, ASIC <= 55 C, aiclk 932 MHz mean",results/single-chip/summary-12min.txt,measured
+quietbox_offline,,blackhole,4,348.1,,,495.3,1054,"16 min offline mining, 1195/1195 shares verified",results/multi-chip/summaries.txt,measured
+quietbox_pool_24h,,blackhole,4,328.8,,,,,"23 h 48 min on HeroMiners with the previous job-switch code, 3172/3175 shares accepted",results/pool/pool-run-24h.txt,measured
+bh_chip_burst,,blackhole,1,137.4,,,,,"GEMM + transcript steady state over ~10 ms launches at 1350 MHz, below the power-limit time constant",results/transcript/grid_timing.log,measured
+wh_two_boards,,wormhole,4,109.1,,,336,,"pool mining, two n300 boards (one mesh process each), 29 min, 26 shares accepted, 0 rejected, ASIC max 50 C",results/wormhole/n300.txt,measured
+wh_l_chip_pool,,wormhole,1,26.1,,,,,"pool mining, one L chip alone, 10 of 10 shares accepted",results/wormhole/n300.txt,measured
+quietbox2_pool,,blackhole,4,340.8,78.8,89.3,,1077,"second QuietBox (firmware 19.17.1.0), steady hour of pool mining; lo/hi = per-chip range; board input max 1207 W",results/pool/second-box.txt,measured
