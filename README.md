@@ -2,39 +2,6 @@
 
 A mining megakernel for [Pearl](https://github.com/pearl-research-labs/pearl) (PRL) on Tenstorrent Blackhole and Wormhole cards: it computes the Pearl V3 int7 NoisyGEMM proof of work bit-exactly on the Tensix FPU, hashes on the same cores, and mines on a public pool with one command.
 
-- **QuietBox (4 Blackhole ASICs, 2 x P300c): 341 TH/s effective on a public pool** (337.4 and 340.8 TH/s on two boxes in the same hour), every share checked by the official verifier before it is sent.
-- **One Blackhole chip: 79-89 TH/s** sustained at its 125 W power limit, depending on the chip (137 TH/s in short bursts at the full 1350 MHz clock).
-- **Wormhole n300 board: 53.3-55.7 TH/s effective on a public pool** (both chips as one process); two boards 109.0-109.1 TH/s; a full box of four boards about 218 TH/s (extrapolated, range 208-224).
-- **Expected gross revenue of one QuietBox: about 3.2 PRL, or 4.28 USD, per day** at the difficulty, block reward and price of 2026-12-06 (before pool fee and electricity). It moves with network difficulty and price.
-
-1 TH/s = 10^12 int7 multiply-accumulates per second, the unit pools and the network use.
-
-## Quick start
-
-```
-git clone https://github.com/kinginu/tensix-pearl-miner tensix-pearl-miner && cd tensix-pearl-miner
-export TT_METAL_HOME=/path/to/tt-metal       # a built tt-metal tree
-./mine.sh prl1p...                           # your Pearl payout address
-```
-
-`mine.sh` detects the board type (Blackhole or Wormhole) and the chips, creates the Python environment and builds the device library on the first run (a few minutes), writes the pool configuration, checks one chip against the reference model (about 5 minutes, once per version), then mines on every chip in the background. Afterwards:
-
-```
-./mine.sh status        # rates, temperatures, accepted shares
-./mine.sh stop          # every chip drains and closes cleanly
-```
-
-Options: `--pool-host HOST` (default `de.pearl.herominers.com`; HeroMiners also has `fi`, `ca`, `us`, `us2`, `sg`, `hk`, `jp` and other regional hosts), `--worker NAME`, `--chips "0 1"`, `--dry-run` (shows what would run without building or opening a device), `./mine.sh --help` for the rest. A payout address comes from a Pearl wallet: `miner/wallet_create.sh` creates one with the official `oyster` binary (keep the seed offline).
-
-## Requirements
-
-- **Hardware**: Tenstorrent Blackhole or Wormhole cards (tested: Blackhole P300c, Wormhole n300).
-- **tt-metal**: built from source, with `TT_METAL_HOME` pointing at it. Tested with upstream tt-metal `b0eb80aa` and `b3101d25` on Blackhole and `36e13683` on Wormhole.
-- **Host**: x86-64 Linux with the Tenstorrent driver (tt-kmd), clang++-20, CMake, Ninja, Python 3.12, git, tmux, and a Rust toolchain from rustup (for the official Pearl binding; distribution cargo 1.75 is too old). Per chip about 1.5-1.7 CPU cores and 3 GB of RAM; a 16-thread host runs four chips. `tt-smi` for board resets after a hang.
-- **Power**: four loaded Blackhole chips draw about 1,050-1,080 W at the board inputs (up to about 1,210 W peak), plus the host; a loaded n300 board draws 2 x 85 W of chip power plus its own losses (estimated 195-215 W at its input); a box of four loaded n300 boards with its host is estimated at 1.13-1.35 kW at the wall (not measured; see [results/wormhole/n300.txt](results/wormhole/n300.txt)). Size the circuit for it, and bring several machines up one at a time.
-
-Tested on: Blackhole P300c, 1 to 4 chips per box on two boxes, firmware bundles 19.15.0.0 and 19.17.1.0; Wormhole n300, firmware bundle 19.16.0.0: exactness, the transcript, a single chip, and one and two boards offline and on the pool with this repository's tree (`mine.sh --dry-run`, `smoke_test.sh`, the offline bench and `pearl-miner start`/`stop`), with both chips of a board driven by one process as a 1 x 2 mesh. The 8-chip (four-board) Wormhole configuration has not been measured.
-
 ## Comparison with NVIDIA GPUs
 
 Tenstorrent bars are measured here; GPU bars are third-party figures (WhatToMine's GPU table and the READMEs of two open-source GPU miners, one row per source in [results/gpu_reference.csv](results/gpu_reference.csv)). Where sources disagree the bar shows the range. Power is the device's input power for every bar: the board 12 V input for Blackhole (firmware telemetry), the board power the source reports for the GPUs. Regenerate with `.venv/bin/python tools/make_figures.py`.
@@ -73,6 +40,62 @@ Revenue: PRL/day = H x 86400 x R / (D x 2^48), with H in MAC/s, difficulty D = 6
 
 In short: one RTX 5090 is faster than a whole QuietBox, and per watt of input power the GPUs are about twice as efficient. On the core rail alone a Blackhole ASIC is in the GPU range (0.69 TH/s per W), but each P300c board draws about 240 W on top of its two ASICs. The kernel itself runs at 90 % of the FPU's HiFi2 peak per core; the power limit, not the kernel, sets the sustained rate (see below).
 
+## Headline results
+
+- **QuietBox (4 Blackhole ASICs, 2 x P300c): 341 TH/s effective on a public pool** (337.4 and 340.8 TH/s on two boxes in the same hour), every share checked by the official verifier before it is sent.
+- **One Blackhole chip: 79-89 TH/s** sustained at its 125 W power limit, depending on the chip (137 TH/s in short bursts at the full 1350 MHz clock).
+- **Wormhole n300 board: 53.3-55.7 TH/s effective on a public pool** (both chips as one process); two boards 109.0-109.1 TH/s; a full box of four boards about 218 TH/s (extrapolated, range 208-224).
+- **Expected gross revenue of one QuietBox: about 3.2 PRL, or 4.28 USD, per day** at the difficulty, block reward and price of 2026-12-06 (before pool fee and electricity). It moves with network difficulty and price.
+
+1 TH/s = 10^12 int7 multiply-accumulates per second, the unit pools and the network use.
+
+## Pearl V4 (FP8 hard fork) and a Tensix device proposal
+
+Pearl's FP8 hard fork (V4, [PIP-3](https://github.com/pearl-research-labs/pips/blob/main/PIPS/pip-0003.md)) accepts only proofs whose matmul output is bit-identical to an arithmetic model of NVIDIA Hopper (H100) or Blackwell (B200). As of `fp8-scheme` commit `43a6e5f5` (2026-12-07), the activation height is not set on mainnet; pools indicate mid-December 2026 to mid-January 2027. The V3 miner in this repository stops being useful at the fork.
+
+Reproducing the Blackwell 32-product truncating accumulator bit-exactly on Tensix is possible in principle. Our estimate puts it near one tenth of the rate of a comparable GPU, because the products that fall outside the accumulator window need per-term handling, and they cannot be avoided by operand choice.
+
+We therefore propose a PIP that adds the Blackhole Tensix FPU as a third Device: one LoFi `MVMUL` per 16 products, E4M3 operands loaded as BF16, FP32 `Dst` accumulation, verified by CPU replay like the existing devices. Draft: [`pip-9999.md`](pip/pip-9999.md).
+
+The model agrees bit for bit with one Blackhole core on 2,168,832 output cells. The STARK circuit is a skeleton, and there is no V4 miner kernel yet. Details: [status](pip/STATUS.md).
+
+### What we ask of Tenstorrent
+
+1. Confirm that the arithmetic model (the `STEP` pseudocode in [`pip-9999.md`](pip/pip-9999.md)) matches Blackhole hardware.
+2. Backing when the proposal goes to the Pearl team.
+
+We assume the arithmetic does not change with firmware or software versions, the same assumption Pearl makes for the NVIDIA profiles.
+
+### For the Pearl team
+
+I believe the network is more resilient when more kinds of hardware can mine it. After the fork, every accepted proof depends on the arithmetic of two architectures from one vendor. Tensix is an inference accelerator, so adding it widens the set of hardware that can do Pearl's useful work. The proposed constants equal Hopper's, and a CPU replay, a manifest of the device runs and a STARK skeleton are in place. What would a device proposal need in order to be accepted?
+
+## Quick start
+
+```
+git clone https://github.com/kinginu/tensix-pearl-miner tensix-pearl-miner && cd tensix-pearl-miner
+export TT_METAL_HOME=/path/to/tt-metal       # a built tt-metal tree
+./mine.sh prl1p...                           # your Pearl payout address
+```
+
+`mine.sh` detects the board type (Blackhole or Wormhole) and the chips, creates the Python environment and builds the device library on the first run (a few minutes), writes the pool configuration, checks one chip against the reference model (about 5 minutes, once per version), then mines on every chip in the background. Afterwards:
+
+```
+./mine.sh status        # rates, temperatures, accepted shares
+./mine.sh stop          # every chip drains and closes cleanly
+```
+
+Options: `--pool-host HOST` (default `de.pearl.herominers.com`; HeroMiners also has `fi`, `ca`, `us`, `us2`, `sg`, `hk`, `jp` and other regional hosts), `--worker NAME`, `--chips "0 1"`, `--dry-run` (shows what would run without building or opening a device), `./mine.sh --help` for the rest. A payout address comes from a Pearl wallet: `miner/wallet_create.sh` creates one with the official `oyster` binary (keep the seed offline).
+
+## Requirements
+
+- **Hardware**: Tenstorrent Blackhole or Wormhole cards (tested: Blackhole P300c, Wormhole n300).
+- **tt-metal**: built from source, with `TT_METAL_HOME` pointing at it. Tested with upstream tt-metal `b0eb80aa` and `b3101d25` on Blackhole and `36e13683` on Wormhole.
+- **Host**: x86-64 Linux with the Tenstorrent driver (tt-kmd), clang++-20, CMake, Ninja, Python 3.12, git, tmux, and a Rust toolchain from rustup (for the official Pearl binding; distribution cargo 1.75 is too old). Per chip about 1.5-1.7 CPU cores and 3 GB of RAM; a 16-thread host runs four chips. `tt-smi` for board resets after a hang.
+- **Power**: four loaded Blackhole chips draw about 1,050-1,080 W at the board inputs (up to about 1,210 W peak), plus the host; a loaded n300 board draws 2 x 85 W of chip power plus its own losses (estimated 195-215 W at its input); a box of four loaded n300 boards with its host is estimated at 1.13-1.35 kW at the wall (not measured; see [results/wormhole/n300.txt](results/wormhole/n300.txt)). Size the circuit for it, and bring several machines up one at a time.
+
+Tested on: Blackhole P300c, 1 to 4 chips per box on two boxes, firmware bundles 19.15.0.0 and 19.17.1.0; Wormhole n300, firmware bundle 19.16.0.0: exactness, the transcript, a single chip, and one and two boards offline and on the pool with this repository's tree (`mine.sh --dry-run`, `smoke_test.sh`, the offline bench and `pearl-miner start`/`stop`), with both chips of a board driven by one process as a 1 x 2 mesh. The 8-chip (four-board) Wormhole configuration has not been measured.
+
 ## Measured results
 
 | quantity | value | conditions |
@@ -103,7 +126,7 @@ Cooling: each +1 C of ASIC temperature costs a Blackhole chip about 0.4-0.8 % of
 
 ## Protocol version
 
-This miner implements Pearl's V3 proof of work (certificate version 3, the int7 NoisyGEMM). Pearl has announced a V4 fork with an FP8 proof of work. V4 is not implemented here, and whether FP8 can be computed exactly on the Tensix FPU has not been investigated, so its feasibility on this hardware is open. Check the network's current fork status yourself before mining. The pool client stops mining on any job with another certificate version, so it never submits work of the wrong version. Details: [docs/PROTOCOL.md](docs/PROTOCOL.md) sections 14 and 18.
+This miner implements Pearl's V3 proof of work (certificate version 3, the int7 NoisyGEMM). Pearl has announced a V4 fork with an FP8 proof of work. V4 is not implemented here; the section on Pearl V4 above describes a proposal to add a Tensix device model. Check the network's current fork status yourself before mining. The pool client stops mining on any job with another certificate version, so it never submits work of the wrong version. Details: [docs/PROTOCOL.md](docs/PROTOCOL.md) sections 14 and 18.
 
 ## Safety
 

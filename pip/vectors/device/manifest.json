@@ -1,0 +1,1054 @@
+{
+ "description": "Pearl V4 FP8 Tensix device-model evidence: LoFi MVMUL chains, BF16 Src from E4M3 bytes, FP32 Dst. Per vector: A.e4m3 (M x K), B.e4m3 (N x K) uint8 row-major; optional C0.f32 (M x N uint32, initial Dst); C_ttsim.bin / C_si.bin (M x N uint32 FP32 bits, row-major), C[i][j] = chain over A[i], B[j].",
+ "data_files": "The input and output data files listed below (A.e4m3, B.e4m3, C0.f32, C_*.bin, cfg_*.bin) are not included in this repository; their sha256 values are recorded here. Inputs of the uniform and structural classes can be regenerated with pip/probe/gen.py and gen_struct.py, deterministically from the recorded seeds and pip/vectors/model_vectors.json; both scripts first run a table self-check that imports golden_v4.py, which is not included. Pearl-class inputs need stats_v4.py as well.",
+ "tt_metal": {
+  "tree": "<tt-metal>",
+  "commit": "159280f0416889b68d0ae560faca49c6d59da5a3",
+  "commit_note": "commit on a branch of the author's tt-metal fork, based on upstream tt-metal b0eb80aa24e (2026-09-28)",
+  "ttsim_version_pin": "v1.10.11"
+ },
+ "replay": {
+  "path": "pip/tensix_replay.py",
+  "md5": "93f22b7c372db0242d94ea236b980861"
+ },
+ "probe_sources": {
+  "host.cpp": "318712edfe7889024e9aa36ce3cafabc",
+  "kernels/compute.cpp": "495b61bedb65bce3f81b3bf28687705f",
+  "kernels/reader.cpp": "43005bfc90e6599ea6652c803a79370c",
+  "kernels/writer.cpp": "6e663c2f1637ff656d783de5d0328daf"
+ },
+ "totals": {
+  "pearl": {
+   "ttsim_vs_replay": {
+    "cells": 786432,
+    "mismatch": 0
+   },
+   "si_vs_replay": {
+    "cells": 786432,
+    "mismatch": 0
+   },
+   "si_vs_ttsim": {
+    "cells": 786432,
+    "mismatch": 0
+   },
+   "ttsim121_vs_ttsim": {
+    "cells": 786432,
+    "mismatch": 0
+   }
+  },
+  "struct": {
+   "ttsim_vs_replay": {
+    "cells": 595968,
+    "mismatch": 0
+   },
+   "si_vs_replay": {
+    "cells": 595968,
+    "mismatch": 0
+   },
+   "si_vs_ttsim": {
+    "cells": 595968,
+    "mismatch": 0
+   },
+   "ttsim121_vs_ttsim": {
+    "cells": 595968,
+    "mismatch": 0
+   }
+  },
+  "uniform": {
+   "ttsim_vs_replay": {
+    "cells": 786432,
+    "mismatch": 0
+   },
+   "si_vs_replay": {
+    "cells": 786432,
+    "mismatch": 0
+   },
+   "si_vs_ttsim": {
+    "cells": 786432,
+    "mismatch": 0
+   },
+   "ttsim121_vs_ttsim": {
+    "cells": 786432,
+    "mismatch": 0
+   }
+  }
+ },
+ "vectors": {
+  "pearl_k1024": {
+   "cls": "pearl",
+   "M": 512,
+   "N": 512,
+   "K": 1024,
+   "cells": 262144,
+   "replay_sha256": "4c068a8f7ea1005d6e34c8fab35f269d1cc0ceab464b8c3417427bcc6b7cbce7",
+   "files": {
+    "A.e4m3": {
+     "sha256": "800b2e6bebd55319b9fc8ae8b58915ad46a5dab477f9fd5636b284b0bdb5f07e",
+     "bytes": 524288
+    },
+    "B.e4m3": {
+     "sha256": "68b1eda4f32e28766e633a3493db1c941e1ea0d92f8f496aa6710ff817be07a8",
+     "bytes": 524288
+    },
+    "meta.txt": {
+     "sha256": "d8c75b30d1358a608d29df81117b8b21520bafbcbd1643c25e547db41c5d30d0",
+     "bytes": 13
+    },
+    "gen.json": {
+     "sha256": "2b7379b688a51650ecd3695083625c3c3a437d43503491037bbc5fe984139f4d",
+     "bytes": 59
+    },
+    "C_ttsim.bin": {
+     "sha256": "4c068a8f7ea1005d6e34c8fab35f269d1cc0ceab464b8c3417427bcc6b7cbce7",
+     "bytes": 1048576
+    },
+    "C_si.bin": {
+     "sha256": "4c068a8f7ea1005d6e34c8fab35f269d1cc0ceab464b8c3417427bcc6b7cbce7",
+     "bytes": 1048576
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "",
+   "json_C_si.bin": "",
+   "ttsim121_sha256": "4c068a8f7ea1005d6e34c8fab35f269d1cc0ceab464b8c3417427bcc6b7cbce7"
+  },
+  "pearl_k32": {
+   "cls": "pearl",
+   "M": 512,
+   "N": 512,
+   "K": 32,
+   "cells": 262144,
+   "replay_sha256": "cbf48a2f560fe94c48b89fbd2f7cf034c8ec4b3d4db0e41f8f825afec76fa2a8",
+   "files": {
+    "A.e4m3": {
+     "sha256": "f9b47b5376f6d0c523fad25d2e04b04f667c1599c098ad51b2ae7cf2d7b85d80",
+     "bytes": 16384
+    },
+    "B.e4m3": {
+     "sha256": "8b6ec715a8e0f503f03544061ee6e919bf077ecd91d1d24711614ca683472093",
+     "bytes": 16384
+    },
+    "meta.txt": {
+     "sha256": "a12763d3c94b87cbae8f7d34fc1c6b072ee0544e4dfdc18773004fb9662a2a18",
+     "bytes": 11
+    },
+    "gen.json": {
+     "sha256": "418cdc4ff26f485f7cb5d3a46219b3effa981dce0dc56f2b683428a29358d761",
+     "bytes": 57
+    },
+    "C_ttsim.bin": {
+     "sha256": "cbf48a2f560fe94c48b89fbd2f7cf034c8ec4b3d4db0e41f8f825afec76fa2a8",
+     "bytes": 1048576
+    },
+    "C_si.bin": {
+     "sha256": "cbf48a2f560fe94c48b89fbd2f7cf034c8ec4b3d4db0e41f8f825afec76fa2a8",
+     "bytes": 1048576
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "",
+   "json_C_si.bin": "",
+   "ttsim121_sha256": "cbf48a2f560fe94c48b89fbd2f7cf034c8ec4b3d4db0e41f8f825afec76fa2a8"
+  },
+  "pearl_k4096": {
+   "cls": "pearl",
+   "M": 512,
+   "N": 512,
+   "K": 4096,
+   "cells": 262144,
+   "replay_sha256": "81ad7b9bd8b5e28b43be83b6e0ee7b98f40890ab6edbe6bcf225d804e3a9ab1e",
+   "files": {
+    "A.e4m3": {
+     "sha256": "55afee2f7f82bc8dade233650c4e0bc264d136767f4a1a1699ef8ab7e2b28c4a",
+     "bytes": 2097152
+    },
+    "B.e4m3": {
+     "sha256": "ed1f83bbc1fa67cf188f302acc9d49cb1b272cddae10c6adeb8c7d48a3756af3",
+     "bytes": 2097152
+    },
+    "meta.txt": {
+     "sha256": "2186b7cd418371b80be75912345ab1ba7c3437545fbbd19e022eea8fa706bb88",
+     "bytes": 13
+    },
+    "gen.json": {
+     "sha256": "0790d59c6d13a627cab420d52c397cdfe69b663f85011ba109088f7359a12ca2",
+     "bytes": 59
+    },
+    "C_ttsim.bin": {
+     "sha256": "81ad7b9bd8b5e28b43be83b6e0ee7b98f40890ab6edbe6bcf225d804e3a9ab1e",
+     "bytes": 1048576
+    },
+    "C_si.bin": {
+     "sha256": "81ad7b9bd8b5e28b43be83b6e0ee7b98f40890ab6edbe6bcf225d804e3a9ab1e",
+     "bytes": 1048576
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "",
+   "json_C_si.bin": "",
+   "ttsim121_sha256": "81ad7b9bd8b5e28b43be83b6e0ee7b98f40890ab6edbe6bcf225d804e3a9ab1e"
+  },
+  "s_cells1024": {
+   "cls": "struct",
+   "M": 32,
+   "N": 32,
+   "K": 1024,
+   "cells": 1024,
+   "replay_sha256": "56c95cb636d61553b1ec3bf14f85f2bd7ca246e7cf02497af02be72ee71bebfd",
+   "files": {
+    "A.e4m3": {
+     "sha256": "ff918933cc8d8c35fa393e908c05119c6ad042d5f0de3060e59d3aaa4e6e017b",
+     "bytes": 32768
+    },
+    "B.e4m3": {
+     "sha256": "910d4b14dc175c02a2fc8959f57ba3b085eaf8060358e0ba79fe8e0d36fb59e8",
+     "bytes": 32768
+    },
+    "meta.txt": {
+     "sha256": "00063a3230855c62cfd71284863c0cd384485b19f487ad0e7181c1758092e1d9",
+     "bytes": 11
+    },
+    "gen.json": {
+     "sha256": "a31d10fbe98b5517c795f72a21d099c4c04eee4efd9e44064002da618eb6f2de",
+     "bytes": 46
+    },
+    "expect.json": {
+     "sha256": "45a29856e657a25a4ceb77b84a3f8315d0d0dd0d3f6a5e70370ba69cd7e78901",
+     "bytes": 1180
+    },
+    "C_ttsim.bin": {
+     "sha256": "56c95cb636d61553b1ec3bf14f85f2bd7ca246e7cf02497af02be72ee71bebfd",
+     "bytes": 4096
+    },
+    "C_si.bin": {
+     "sha256": "56c95cb636d61553b1ec3bf14f85f2bd7ca246e7cf02497af02be72ee71bebfd",
+     "bytes": 4096
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "json_cells=16,json_mismatch=0",
+   "json_C_si.bin": "json_cells=16,json_mismatch=0",
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_sha256": "56c95cb636d61553b1ec3bf14f85f2bd7ca246e7cf02497af02be72ee71bebfd"
+  },
+  "s_cells32": {
+   "cls": "struct",
+   "M": 64,
+   "N": 64,
+   "K": 32,
+   "cells": 4096,
+   "replay_sha256": "4c707383f4bdf256cbe8dd13a1c312839698900ddb216e73ef391cc806859cc5",
+   "files": {
+    "A.e4m3": {
+     "sha256": "f1895100f4ea18e293c570806dfadb84915a6074d7fa8b054ef94d2340bbad7f",
+     "bytes": 2048
+    },
+    "B.e4m3": {
+     "sha256": "2ebc6ec283b84832fe6b35f207f893e0ec4b392aec96da89f37d5f9d5aa03516",
+     "bytes": 2048
+    },
+    "meta.txt": {
+     "sha256": "fadfd650470a4e2621f0c4673e90455aea7a7a9fa4f9e478af5e377d12c780f0",
+     "bytes": 9
+    },
+    "gen.json": {
+     "sha256": "9fdb85080a0db01aec47e7dfbf9a2feca02d40b5771f55b347cffa62c15c2406",
+     "bytes": 44
+    },
+    "expect.json": {
+     "sha256": "72064779d4c85595e7cc691ed81e910c1272393312f3b9aef0819a0abaa9c28f",
+     "bytes": 2401
+    },
+    "C_ttsim.bin": {
+     "sha256": "4c707383f4bdf256cbe8dd13a1c312839698900ddb216e73ef391cc806859cc5",
+     "bytes": 16384
+    },
+    "C_si.bin": {
+     "sha256": "4c707383f4bdf256cbe8dd13a1c312839698900ddb216e73ef391cc806859cc5",
+     "bytes": 16384
+    },
+    "C_ttsim_pin.bin": {
+     "sha256": "4c707383f4bdf256cbe8dd13a1c312839698900ddb216e73ef391cc806859cc5",
+     "bytes": 16384
+    },
+    "cfg_ttsim_pin.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    },
+    "cfg_ttsim_rb.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "json_cells=33,json_mismatch=0",
+   "json_C_si.bin": "json_cells=33,json_mismatch=0",
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_sha256": "4c707383f4bdf256cbe8dd13a1c312839698900ddb216e73ef391cc806859cc5"
+  },
+  "s_cells4096": {
+   "cls": "struct",
+   "M": 32,
+   "N": 32,
+   "K": 4096,
+   "cells": 1024,
+   "replay_sha256": "3c2a475e2e782d15cbe13188d2059bd4b368390e02570ec9288718b3265dfe4e",
+   "files": {
+    "A.e4m3": {
+     "sha256": "8ff4d8a22e1e2ca7f77cd1a9d18de508bc4c7e44d7a28c8d136c14eb0712a727",
+     "bytes": 131072
+    },
+    "B.e4m3": {
+     "sha256": "7845fa6efe5695e8149d4f88255eb71b4748d7aaf7c70c1024e5c7c5e382af32",
+     "bytes": 131072
+    },
+    "meta.txt": {
+     "sha256": "25e6f88d77293a92d8de8b8d41a336dbe61ead9b319133097081031fc209934e",
+     "bytes": 11
+    },
+    "gen.json": {
+     "sha256": "abecaa6cf0eb350a49e2dc332ef25ff139563cc8773480e3cf5c64b13d5b733c",
+     "bytes": 82
+    },
+    "expect.json": {
+     "sha256": "8812203f5940cdb721bf8b0564481d2c944a06d95efed9739a84fb5993bb9238",
+     "bytes": 1623
+    },
+    "C_ttsim.bin": {
+     "sha256": "3c2a475e2e782d15cbe13188d2059bd4b368390e02570ec9288718b3265dfe4e",
+     "bytes": 4096
+    },
+    "C_si.bin": {
+     "sha256": "3c2a475e2e782d15cbe13188d2059bd4b368390e02570ec9288718b3265dfe4e",
+     "bytes": 4096
+    },
+    "C_ttsim_pin.bin": {
+     "sha256": "3c2a475e2e782d15cbe13188d2059bd4b368390e02570ec9288718b3265dfe4e",
+     "bytes": 4096
+    },
+    "cfg_ttsim_pin.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    },
+    "cfg_ttsim_rb.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "json_cells=25,json_mismatch=0,tile_fnv=match",
+   "json_C_si.bin": "json_cells=25,json_mismatch=0,tile_fnv=match",
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_sha256": "3c2a475e2e782d15cbe13188d2059bd4b368390e02570ec9288718b3265dfe4e"
+  },
+  "s_single": {
+   "cls": "struct",
+   "M": 256,
+   "N": 256,
+   "K": 32,
+   "cells": 65536,
+   "replay_sha256": "9b3459b892808591aa413a5eb8e385beb144b05191af82895ba765a3f9e5bf89",
+   "files": {
+    "A.e4m3": {
+     "sha256": "41f7663c394cd0f29edcbaa67f53b15d6a70966c6fc05f52bb3d14df4d83e7e3",
+     "bytes": 8192
+    },
+    "B.e4m3": {
+     "sha256": "41f7663c394cd0f29edcbaa67f53b15d6a70966c6fc05f52bb3d14df4d83e7e3",
+     "bytes": 8192
+    },
+    "meta.txt": {
+     "sha256": "41b981eba6cd318459c95b06d39514955080f1bb37c980715e78cd8216ef15f5",
+     "bytes": 11
+    },
+    "gen.json": {
+     "sha256": "014520c7d209cfc182d076f746342c39e38c0a1a9c51517035046ea831517a97",
+     "bytes": 77
+    },
+    "expect.json": {
+     "sha256": "b43013711495440ecbbfd9d01edfb18c90849320ca26bdad7c69e372cc4087c1",
+     "bytes": 2162
+    },
+    "C_ttsim.bin": {
+     "sha256": "9b3459b892808591aa413a5eb8e385beb144b05191af82895ba765a3f9e5bf89",
+     "bytes": 262144
+    },
+    "C_si.bin": {
+     "sha256": "9b3459b892808591aa413a5eb8e385beb144b05191af82895ba765a3f9e5bf89",
+     "bytes": 262144
+    },
+    "C_ttsim_pin.bin": {
+     "sha256": "9b3459b892808591aa413a5eb8e385beb144b05191af82895ba765a3f9e5bf89",
+     "bytes": 262144
+    },
+    "cfg_ttsim_pin.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    },
+    "cfg_ttsim_rb.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "json_cells=32,json_mismatch=0,single_fnv=match",
+   "json_C_si.bin": "json_cells=32,json_mismatch=0,single_fnv=match",
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_sha256": "9b3459b892808591aa413a5eb8e385beb144b05191af82895ba765a3f9e5bf89"
+  },
+  "s_steps0": {
+   "cls": "struct",
+   "M": 512,
+   "N": 512,
+   "K": 32,
+   "cells": 262144,
+   "replay_sha256": "b06f41f093cbba4f866024b3ab3cc745aa2095d72fc84c3be95ec60c2315129e",
+   "files": {
+    "A.e4m3": {
+     "sha256": "dcd2d2fec4491a2816aaa1212a68c3025f000733aebb046214dfd648f3ca2cd2",
+     "bytes": 16384
+    },
+    "B.e4m3": {
+     "sha256": "5a3aecb7f6e92e40224d091f22ad563b4cb58591960055fa9fa6ca6a57e8a1c6",
+     "bytes": 16384
+    },
+    "C0.f32": {
+     "sha256": "29803a5954895aa6f9e577126ed9b94bbcf250a383aec445c3110b5de59da5d2",
+     "bytes": 1048576
+    },
+    "meta.txt": {
+     "sha256": "a12763d3c94b87cbae8f7d34fc1c6b072ee0544e4dfdc18773004fb9662a2a18",
+     "bytes": 11
+    },
+    "gen.json": {
+     "sha256": "1ee6bccbdd66c3bb2ea2455c1bf1cd3276764a5990f9d923dc2b685a5f342c35",
+     "bytes": 46
+    },
+    "expect.json": {
+     "sha256": "b4e21841bad5ea40eadd34d3af1b8e8954a9eea32b42f184bc8c15a2eb629a8f",
+     "bytes": 32400
+    },
+    "C_ttsim.bin": {
+     "sha256": "b06f41f093cbba4f866024b3ab3cc745aa2095d72fc84c3be95ec60c2315129e",
+     "bytes": 1048576
+    },
+    "C_si.bin": {
+     "sha256": "b06f41f093cbba4f866024b3ab3cc745aa2095d72fc84c3be95ec60c2315129e",
+     "bytes": 1048576
+    },
+    "C_ttsim_pin.bin": {
+     "sha256": "b06f41f093cbba4f866024b3ab3cc745aa2095d72fc84c3be95ec60c2315129e",
+     "bytes": 1048576
+    },
+    "cfg_ttsim_pin.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    },
+    "cfg_ttsim_rb.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "json_cells=48,json_mismatch=0",
+   "json_C_si.bin": "json_cells=48,json_mismatch=0",
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_sha256": "b06f41f093cbba4f866024b3ab3cc745aa2095d72fc84c3be95ec60c2315129e"
+  },
+  "s_steps1": {
+   "cls": "struct",
+   "M": 512,
+   "N": 512,
+   "K": 32,
+   "cells": 262144,
+   "replay_sha256": "d192f3cbce5155cd082ad52f5dbd9e62abdb15ad1d59a37a6df17a33969c9557",
+   "files": {
+    "A.e4m3": {
+     "sha256": "b446c615040a98df081bbaef8d4f53b53a3e6511bd4be267e32e26afa52761b7",
+     "bytes": 16384
+    },
+    "B.e4m3": {
+     "sha256": "e6a26fe9e10b5f18f26a4dfb31bfedce7b989e46ebc35609bff4f1fdbcede56e",
+     "bytes": 16384
+    },
+    "C0.f32": {
+     "sha256": "e595b2bf4abe56f1be3d1f1e32b73d180b78ec91506c33f5123ac8b5df7cfa89",
+     "bytes": 1048576
+    },
+    "meta.txt": {
+     "sha256": "a12763d3c94b87cbae8f7d34fc1c6b072ee0544e4dfdc18773004fb9662a2a18",
+     "bytes": 11
+    },
+    "gen.json": {
+     "sha256": "1ee6bccbdd66c3bb2ea2455c1bf1cd3276764a5990f9d923dc2b685a5f342c35",
+     "bytes": 46
+    },
+    "expect.json": {
+     "sha256": "290979012c0c2e304ef8c7c17f84fd088b6097cd571659ae6613bcf68f8a0ead",
+     "bytes": 32036
+    },
+    "C_ttsim.bin": {
+     "sha256": "d192f3cbce5155cd082ad52f5dbd9e62abdb15ad1d59a37a6df17a33969c9557",
+     "bytes": 1048576
+    },
+    "C_si.bin": {
+     "sha256": "d192f3cbce5155cd082ad52f5dbd9e62abdb15ad1d59a37a6df17a33969c9557",
+     "bytes": 1048576
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "json_cells=0,json_mismatch=0",
+   "json_C_si.bin": "json_cells=0,json_mismatch=0",
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_sha256": "d192f3cbce5155cd082ad52f5dbd9e62abdb15ad1d59a37a6df17a33969c9557"
+  },
+  "uniform_k1024": {
+   "cls": "uniform",
+   "M": 512,
+   "N": 512,
+   "K": 1024,
+   "cells": 262144,
+   "replay_sha256": "3dfda93e2af7f4fe9d2ea2f263407e1e26f4005fe42ab2983f227fe386f2b507",
+   "files": {
+    "A.e4m3": {
+     "sha256": "b9b7f733babe11e8ffb67a498a5db45c7eb43d432a3fd05110c312b2188cc27e",
+     "bytes": 524288
+    },
+    "B.e4m3": {
+     "sha256": "bdd3827303036d53abfb8cddf7524da6f9b0c9e812a6fe2c9c84ebc8d1511824",
+     "bytes": 524288
+    },
+    "meta.txt": {
+     "sha256": "d8c75b30d1358a608d29df81117b8b21520bafbcbd1643c25e547db41c5d30d0",
+     "bytes": 13
+    },
+    "gen.json": {
+     "sha256": "f500a76bca0d5bc5a13fac59ba23d7848bc0739b49fe3cb72d3957a2b440051c",
+     "bytes": 61
+    },
+    "C_ttsim.bin": {
+     "sha256": "3dfda93e2af7f4fe9d2ea2f263407e1e26f4005fe42ab2983f227fe386f2b507",
+     "bytes": 1048576
+    },
+    "C_si.bin": {
+     "sha256": "3dfda93e2af7f4fe9d2ea2f263407e1e26f4005fe42ab2983f227fe386f2b507",
+     "bytes": 1048576
+    },
+    "C_ttsim_pin.bin": {
+     "sha256": "3dfda93e2af7f4fe9d2ea2f263407e1e26f4005fe42ab2983f227fe386f2b507",
+     "bytes": 1048576
+    },
+    "cfg_ttsim_pin.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    },
+    "cfg_ttsim_rb.bin": {
+     "sha256": "0bc1a3f5909558fe6a9f8da4c5e4d9908c2879c2294e7f878a77b9fa005ed83a",
+     "bytes": 128
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "",
+   "json_C_si.bin": "",
+   "ttsim121_sha256": "3dfda93e2af7f4fe9d2ea2f263407e1e26f4005fe42ab2983f227fe386f2b507"
+  },
+  "uniform_k32": {
+   "cls": "uniform",
+   "M": 512,
+   "N": 512,
+   "K": 32,
+   "cells": 262144,
+   "replay_sha256": "0d8ac4f944bd8e18b76dfb8cb3757be69bbcf924f3f918952eb25798c4d00917",
+   "files": {
+    "A.e4m3": {
+     "sha256": "302ca3465d7a362a29de5415109bed46a09f440641766f4f52348c6b1b41eb5f",
+     "bytes": 16384
+    },
+    "B.e4m3": {
+     "sha256": "8280a9e858e55ce9b7d3d4edf73c744c7c630d1fbb8b70e46aacaec10833f5a1",
+     "bytes": 16384
+    },
+    "meta.txt": {
+     "sha256": "a12763d3c94b87cbae8f7d34fc1c6b072ee0544e4dfdc18773004fb9662a2a18",
+     "bytes": 11
+    },
+    "gen.json": {
+     "sha256": "3d94869139aaaacdc465a0dc7b8c90ce199743baca4b42e13e1d3fd666195b47",
+     "bytes": 59
+    },
+    "C_ttsim.bin": {
+     "sha256": "0d8ac4f944bd8e18b76dfb8cb3757be69bbcf924f3f918952eb25798c4d00917",
+     "bytes": 1048576
+    },
+    "C_si.bin": {
+     "sha256": "0d8ac4f944bd8e18b76dfb8cb3757be69bbcf924f3f918952eb25798c4d00917",
+     "bytes": 1048576
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "",
+   "json_C_si.bin": "",
+   "ttsim121_sha256": "0d8ac4f944bd8e18b76dfb8cb3757be69bbcf924f3f918952eb25798c4d00917"
+  },
+  "uniform_k4096": {
+   "cls": "uniform",
+   "M": 512,
+   "N": 512,
+   "K": 4096,
+   "cells": 262144,
+   "replay_sha256": "0a6eb75f34f1064939ff847a5588c49cbc6d969e46a846381b2d53a9ebf007ae",
+   "files": {
+    "A.e4m3": {
+     "sha256": "3fbf2920c958d97f1b92d48558130c09657b56953245df12d4071cbcaec0e70e",
+     "bytes": 2097152
+    },
+    "B.e4m3": {
+     "sha256": "b7245038843fac4b7643fddda84f70cb7a434d1f5041ea61d0aeb80c8d050aa8",
+     "bytes": 2097152
+    },
+    "meta.txt": {
+     "sha256": "2186b7cd418371b80be75912345ab1ba7c3437545fbbd19e022eea8fa706bb88",
+     "bytes": 13
+    },
+    "gen.json": {
+     "sha256": "c52c6a6a5d807eac75c7330cf7200ed01003ebb4c7c3d7164d48994602da7a61",
+     "bytes": 61
+    },
+    "C_ttsim.bin": {
+     "sha256": "0a6eb75f34f1064939ff847a5588c49cbc6d969e46a846381b2d53a9ebf007ae",
+     "bytes": 1048576
+    },
+    "C_si.bin": {
+     "sha256": "0a6eb75f34f1064939ff847a5588c49cbc6d969e46a846381b2d53a9ebf007ae",
+     "bytes": 1048576
+    }
+   },
+   "ttsim_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_replay": {
+    "mismatch": 0,
+    "first": null
+   },
+   "si_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "ttsim121_vs_ttsim": {
+    "mismatch": 0,
+    "first": null
+   },
+   "json_C_ttsim.bin": "",
+   "json_C_si.bin": "",
+   "ttsim121_sha256": "0a6eb75f34f1064939ff847a5588c49cbc6d969e46a846381b2d53a9ebf007ae"
+  }
+ },
+ "silicon": {
+  "chip": "Blackhole, /dev/tenstorrent/0 (TT_VISIBLE_DEVICES=0), P300c board serial <redacted>, asic_id <redacted>, one Tensix core {0,0}",
+  "firmware_bundle": "19.15.0.0 (sysfs tt_fw_bundle_ver; UMD log: 19.15.0)",
+  "m3app_fw": "0.31.0.0",
+  "kmd": "2.11.0",
+  "date_utc": "2026-12-08T04:09:47Z..04:10:08Z"
+ },
+ "ttsim": {
+  "used": "<ttsim-v1.12.0>/libttsim.so",
+  "md5": "275d179fd6f2d0680756a4d0996bbf51",
+  "sha256": "757e3894f88356c54bb7faaf136a29b6bd89598f4040efdc6baed66311a68537",
+  "release": "v1.12.0 (sha256 equals GitHub release asset libttsim_bh.so of tenstorrent/ttsim v1.12.0)",
+  "also_run": {
+   "path": "<ttsim-v1.12.1>/libttsim.so",
+   "md5": "ccb7c10340187e286c11bdd01bf77519",
+   "release": "v1.12.1",
+   "result": "bit-identical to v1.12.0 and to silicon on every vector (pearl, uniform and all six struct vectors)"
+  },
+  "note": "the tt-metal tree pins v1.10.11 (tt_metal/ttsim-version); that binary was not available locally and was not run",
+  "env": "TT_METAL_SIMULATOR=<so> TT_METAL_DISABLE_SFPLOADMACRO=1 TT_METAL_SLOW_DISPATCH_MODE=1"
+ },
+ "commands": {
+  "build": "cd pip; cmake -S probe -B probe/build -G Ninja -DCMAKE_CXX_COMPILER=clang++-20 -Dtt-metalium_DIR=$B/tt-metalium -Dfmt_DIR=$B/fmt -Dnlohmann_json_DIR=$S/nlohmann_json -Dspdlog_DIR=$B/spdlog -Dtt-logger_DIR=$B/tt-logger -Dumd_DIR=$B/umd && cmake --build probe/build  (B=<tt-metal>/build/lib/cmake, S=<tt-metal>/build/share/cmake)",
+  "gen": "for (k,cls,seed) in (32,pearl,11) (32,uniform,12) (1024,pearl,13) (1024,uniform,14) (4096,pearl,15) (4096,uniform,16): $PY probe/gen.py probe/work/${cls}_k$k $cls 512 512 $k $seed; $PY probe/gen_struct.py probe/work",
+  "ttsim": "probe/all.sh sim   (SIM=<ttsim-v1.12.1>/libttsim.so for v1.12.1)",
+  "silicon": "TMO=120 probe/all.sh si",
+  "compare": "$PY probe/compare.py DIR DIR/C_ttsim.bin DIR/C_si.bin --replay DIR/R.bin; $PY probe/collect.py",
+  "PY": "python"
+ },
+ "followup_config_pin": {
+  "purpose": "result does not depend on configuration fields tt-metal never writes: FIDELITY_BASE phase (ThreadConfig, math thread), ALU_ROUNDING_MODE GS_LF and Bfp8_HF (Config word 1)",
+  "variant": "compute kernel compile arg PIN (host --pin): TTI_SETC16(FIDELITY_BASE_Phase_ADDR32, 0) and cfg_reg_rmw_tensix GS_LF=0, Bfp8_HF=0 on the math thread after matmul_block_init, before the first MVMUL",
+  "readback": "both variants: math thread, after tensix_sync, copies Config[0][0..2] (ALU_FORMAT_SPEC_REG, word 1 = rounding mode/SrcA/SrcB/Dstacc formats/ALU_ACC_CTRL, word 2 = zero flags), on silicon also Config[1][0..2], ThreadConfig[T0..T2][FIDELITY_BASE] and ThreadConfig[T1][CFG_STATE_ID], to an L1 buffer on core {0,0}; points: pre_mvmul and after_blk0. ttsim only implements RISC reads of Config bank 0 (other words read as 0xffffffff)",
+  "ttsim_v1_12_0_readback": {
+   "stock": {
+    "pre_mvmul": [
+     "00000000",
+     "60000000",
+     "00000000"
+    ],
+    "after_blk0": [
+     "00000000",
+     "60000000",
+     "00000000"
+    ]
+   },
+   "pinned": "identical"
+  },
+  "silicon": "NOT RUN: at 05:15:36 UTC other processes held /dev/tenstorrent/1 and /2 (started 04:58); waited until 05:25:41 without them stopping; gave up per the limits",
+  "probe_sources": {
+   "host.cpp": "f790269f4b6a31278b05f20f302275eb",
+   "kernels/compute.cpp": "0659344773230b252b9ec0e45f87c9ad",
+   "kernels/reader.cpp": "43005bfc90e6599ea6652c803a79370c",
+   "kernels/writer.cpp": "6e663c2f1637ff656d783de5d0328daf"
+  },
+  "note": "earlier C_ttsim/C_si outputs were produced by the probe without the readback code; the stock readback build (ttsim_rb) gives identical outputs",
+  "commands": {
+   "stock_readback": "TAG=ttsim_rb probe/all.sh sim work/{uniform_k1024,s_single,s_cells32,s_cells4096,s_steps0}/",
+   "pinned": "TAG=ttsim_pin EXTRA=--pin probe/all.sh sim <same dirs>",
+   "ttsim121": "TAG=ttsim121 SIM=<ttsim-v1.12.1>/libttsim.so TT_METAL_CACHE=$PWD/.jitcache_sim121 probe/all.sh sim work/s_*/",
+   "silicon_todo": "TAG=si_rb probe/all.sh si <dirs>; TAG=si_pin EXTRA=--pin probe/all.sh si <dirs>"
+  },
+  "logs": {
+   "runs": "pip/probe/logs/sim_runs.log",
+   "per_run": "pip/probe/logs/sim_<tag>_<vector>.log",
+   "compare": "pip/probe/logs/pin_compare.log"
+  },
+  "runs": {
+   "pearl_k1024": {
+    "ttsim121": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "4c068a8f7ea1005d6e34c8fab35f269d1cc0ceab464b8c3417427bcc6b7cbce7"
+    }
+   },
+   "pearl_k32": {
+    "ttsim121": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "cbf48a2f560fe94c48b89fbd2f7cf034c8ec4b3d4db0e41f8f825afec76fa2a8"
+    }
+   },
+   "pearl_k4096": {
+    "ttsim121": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "81ad7b9bd8b5e28b43be83b6e0ee7b98f40890ab6edbe6bcf225d804e3a9ab1e"
+    }
+   },
+   "s_cells1024": {
+    "ttsim121": {
+     "cells": 1024,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "56c95cb636d61553b1ec3bf14f85f2bd7ca246e7cf02497af02be72ee71bebfd"
+    }
+   },
+   "s_cells32": {
+    "ttsim_rb": {
+     "cells": 4096,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "4c707383f4bdf256cbe8dd13a1c312839698900ddb216e73ef391cc806859cc5"
+    },
+    "ttsim_pin": {
+     "cells": 4096,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "4c707383f4bdf256cbe8dd13a1c312839698900ddb216e73ef391cc806859cc5"
+    },
+    "ttsim121": {
+     "cells": 4096,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "4c707383f4bdf256cbe8dd13a1c312839698900ddb216e73ef391cc806859cc5"
+    }
+   },
+   "s_cells4096": {
+    "ttsim_rb": {
+     "cells": 1024,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "3c2a475e2e782d15cbe13188d2059bd4b368390e02570ec9288718b3265dfe4e"
+    },
+    "ttsim_pin": {
+     "cells": 1024,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "3c2a475e2e782d15cbe13188d2059bd4b368390e02570ec9288718b3265dfe4e"
+    },
+    "ttsim121": {
+     "cells": 1024,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "3c2a475e2e782d15cbe13188d2059bd4b368390e02570ec9288718b3265dfe4e"
+    }
+   },
+   "s_single": {
+    "ttsim_rb": {
+     "cells": 65536,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "9b3459b892808591aa413a5eb8e385beb144b05191af82895ba765a3f9e5bf89"
+    },
+    "ttsim_pin": {
+     "cells": 65536,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "9b3459b892808591aa413a5eb8e385beb144b05191af82895ba765a3f9e5bf89"
+    },
+    "ttsim121": {
+     "cells": 65536,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "9b3459b892808591aa413a5eb8e385beb144b05191af82895ba765a3f9e5bf89"
+    }
+   },
+   "s_steps0": {
+    "ttsim_rb": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "b06f41f093cbba4f866024b3ab3cc745aa2095d72fc84c3be95ec60c2315129e"
+    },
+    "ttsim_pin": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "b06f41f093cbba4f866024b3ab3cc745aa2095d72fc84c3be95ec60c2315129e"
+    },
+    "ttsim121": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "b06f41f093cbba4f866024b3ab3cc745aa2095d72fc84c3be95ec60c2315129e"
+    }
+   },
+   "s_steps1": {
+    "ttsim121": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "d192f3cbce5155cd082ad52f5dbd9e62abdb15ad1d59a37a6df17a33969c9557"
+    }
+   },
+   "uniform_k1024": {
+    "ttsim_rb": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "3dfda93e2af7f4fe9d2ea2f263407e1e26f4005fe42ab2983f227fe386f2b507"
+    },
+    "ttsim_pin": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "3dfda93e2af7f4fe9d2ea2f263407e1e26f4005fe42ab2983f227fe386f2b507"
+    },
+    "ttsim121": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "3dfda93e2af7f4fe9d2ea2f263407e1e26f4005fe42ab2983f227fe386f2b507"
+    }
+   },
+   "uniform_k32": {
+    "ttsim121": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "0d8ac4f944bd8e18b76dfb8cb3757be69bbcf924f3f918952eb25798c4d00917"
+    }
+   },
+   "uniform_k4096": {
+    "ttsim121": {
+     "cells": 262144,
+     "vs_replay": 0,
+     "vs_earlier_ttsim": 0,
+     "vs_earlier_si": 0,
+     "sha256": "0a6eb75f34f1064939ff847a5588c49cbc6d969e46a846381b2d53a9ebf007ae"
+    }
+   }
+  }
+ }
+}

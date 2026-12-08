@@ -1,0 +1,9 @@
+......................................................ss..........ss..ss [ 63%]
+....ss..ss...............................                                [100%]
+=========================== short test summary info ============================
+SKIPPED [2] test_tensix_policy.py:48: golden rejects before the policy: bf16 value 0x7f80 is not finite (NaN or infinity)
+SKIPPED [2] test_tensix_policy.py:48: golden rejects before the policy: pattern parsing error: opened indices do not match the tile cardinality
+SKIPPED [2] test_tensix_policy.py:48: golden rejects before the policy: pattern parsing error: offset 8 is not a valid tile base for the committed pattern
+SKIPPED [2] test_tensix_policy.py:48: golden rejects before the policy: h*w must be >= 256 || h=4 w=16
+SKIPPED [2] test_tensix_policy.py:48: golden rejects before the policy: w must be >= 16 || w=4
+103 passed, 10 skipped in 64.51s (0:01:04)

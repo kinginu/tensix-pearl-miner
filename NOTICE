@@ -3,13 +3,20 @@ Copyright 2026 The tensix-pearl-miner authors
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-This repository contains no copied third-party source code. It relates to the following works:
+Except for pip/stark/matmul_tensix/ (see below), this repository contains no copied third-party source code. It
+relates to the following works:
 
 - Pearl reference implementation, https://github.com/pearl-research-labs/pearl (ISC License,
   Copyright (c) 2025-2026 Pearl Research Labs). golden/pearl_golden.py is an independent reimplementation of the
   Pearl V3 proof of work, written from reading that code; docs/PROTOCOL.md cites its files at a pinned commit.
   The upstream code is not vendored: the tests and the miner use its official Python binding, built from a clone
   in upstream/ (ignored by git).
+  pip/stark/matmul_tensix/*.rs is a skeleton STARK module adapted from zk-pow/src/v4/circuit/matmul_b200_stark of
+  the Pearl reference implementation (branch fp8-scheme, commit 43a6e5f5); its structure and parts of its code
+  follow that module. Those portions are Copyright (c) 2025-2026 Pearl Research Labs and Copyright (c) 2015-2016
+  The Decred developers, as stated in the Pearl ISC License, and are used under that licence, reproduced in
+  pip/LICENSE-PEARL-ISC.txt. pip/tensix_policy.py and pip/calibrate_tensix.py generalise the Pearl V4 jackpot
+  policy (jackpot_policy.rs, unpredictability.rs) and were written from reading that code.
 
 - Tenstorrent tt-metal, https://github.com/tenstorrent/tt-metal (Apache License 2.0). The host programs and
   kernels are written against the tt-metal / Metalium API and its compute and data-movement kernel APIs; the
@@ -18,6 +25,9 @@ This repository contains no copied third-party source code. It relates to the fo
 - Tenstorrent ISA documentation, https://github.com/tenstorrent/tt-isa-documentation (source code under the
   Apache License 2.0). probes/lowrank-lofi/fpu_model.py ports the matrix-unit arithmetic functional model
   (LaneSumOfProducts, LanePairResult) from WormholeB0/TensixTile/TensixCoprocessor/MatrixUnitArithmetic.md.
+  pip/tensix_replay.py and pip/tensix_replay.rs port the matrix-unit arithmetic of the same document to
+  Blackhole; pip/ttsim_check/extract.sh copies four functions out of a local tenstorrent/ttsim source tree
+  (Apache License 2.0) at build time only.
 
 - Pool wire format. The pool message shapes in miner/py/pool_client.py were learned from public pool
   documentation, from reading the source of two open-source Pearl miners, and from our own wire logs. Only

@@ -1,0 +1,42 @@
+-- The CXX compiler identification is Clang 20.1.2
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/clang++-20 - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found nlohmann_json: <tt-metal>/build/share/cmake/nlohmann_json/nlohmann_jsonConfig.cmake (found version "3.11.3") 
+-- Found umd at <tt-metal>/build/lib/cmake/umd
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found TT-Metalium at <tt-metal>/build/lib/cmake/tt-metalium
+-- Configuring done (0.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: pip/probe/build
+[1/2] Building CXX object CMakeFiles/probe.dir/host.cpp.o
+pip/probe/host.cpp:108:47: warning: 'MathFidelity' is deprecated: Use tt::tt_metal::MathFidelity [-Wdeprecated-declarations]
+  108 |     cc.math_fidelity = fid == 1 ? MathFidelity::LoFi : fid == 2 ? MathFidelity::HiFi2 : fid == 3 ? MathFidelity::HiFi3 : MathFidelity::HiFi4;
+      |                                               ^
+<tt-metal>/build/include/tt-metalium/base_types.hpp:70:22: note: 'MathFidelity' has been explicitly marked deprecated here
+   70 | using MathFidelity [[deprecated("Use tt::tt_metal::MathFidelity")]] = tt::tt_metal::MathFidelity;
+      |                      ^
+pip/probe/host.cpp:108:79: warning: 'MathFidelity' is deprecated: Use tt::tt_metal::MathFidelity [-Wdeprecated-declarations]
+  108 |     cc.math_fidelity = fid == 1 ? MathFidelity::LoFi : fid == 2 ? MathFidelity::HiFi2 : fid == 3 ? MathFidelity::HiFi3 : MathFidelity::HiFi4;
+      |                                                                               ^
+<tt-metal>/build/include/tt-metalium/base_types.hpp:70:22: note: 'MathFidelity' has been explicitly marked deprecated here
+   70 | using MathFidelity [[deprecated("Use tt::tt_metal::MathFidelity")]] = tt::tt_metal::MathFidelity;
+      |                      ^
+pip/probe/host.cpp:108:112: warning: 'MathFidelity' is deprecated: Use tt::tt_metal::MathFidelity [-Wdeprecated-declarations]
+  108 |     cc.math_fidelity = fid == 1 ? MathFidelity::LoFi : fid == 2 ? MathFidelity::HiFi2 : fid == 3 ? MathFidelity::HiFi3 : MathFidelity::HiFi4;
+      |                                                                                                                ^
+<tt-metal>/build/include/tt-metalium/base_types.hpp:70:22: note: 'MathFidelity' has been explicitly marked deprecated here
+   70 | using MathFidelity [[deprecated("Use tt::tt_metal::MathFidelity")]] = tt::tt_metal::MathFidelity;
+      |                      ^
+pip/probe/host.cpp:108:134: warning: 'MathFidelity' is deprecated: Use tt::tt_metal::MathFidelity [-Wdeprecated-declarations]
+  108 |     cc.math_fidelity = fid == 1 ? MathFidelity::LoFi : fid == 2 ? MathFidelity::HiFi2 : fid == 3 ? MathFidelity::HiFi3 : MathFidelity::HiFi4;
+      |                                                                                                                                      ^
+<tt-metal>/build/include/tt-metalium/base_types.hpp:70:22: note: 'MathFidelity' has been explicitly marked deprecated here
+   70 | using MathFidelity [[deprecated("Use tt::tt_metal::MathFidelity")]] = tt::tt_metal::MathFidelity;
+      |                      ^
+4 warnings generated.
+[2/2] Linking CXX executable probe

@@ -1,0 +1,9 @@
+check-4 row parameters over every normalised sigma (norm in [2^15, 2^16), 6 slots); class 0 = uncapped
+the AIR hard-codes the small-noise slot at encoding 269 with cap classes for strip codes 0x2c..0x33
+lg2_delta=+0 g=('0.105', '0.105'): base encoding 270; uses slot 269: False; strip codes 0x2d..0x5d; LOG16 regions used [1]; large-noise coefficient range 4250..4781
+lg2_delta=+0 g=('0.12', '0.12'): base encoding 270; uses slot 269: False; strip codes 0x2f..0x5f; LOG16 regions used [1]; large-noise coefficient range 4858..5464
+lg2_delta=+0 g=('0.15', '0.15'): base encoding 270; uses slot 269: False; strip codes 0x32..0x62; LOG16 regions used [1]; large-noise coefficient range 6071..6830
+lg2_delta=+0 g=('0.08', '0.08'): base encoding 270; uses slot 269: False; strip codes 0x2a..0x5a; LOG16 regions used [1]; large-noise coefficient range 3238..3642
+lg2_delta=+1 g=('0.2', '0.2'): base encoding 271; uses slot 269: False; strip codes 0x35..0x65; LOG16 regions used [1]; large-noise coefficient range 4047..4553
+lg2_delta=+1 g=('0.21', '0.21'): base encoding 271; uses slot 269: False; strip codes 0x35..0x65; LOG16 regions used [1]; large-noise coefficient range 4250..4781
+lg2_delta=-1 g=('0.08', '0.1'): base encoding 269; uses slot 269: True; strip codes 0x2d..0x5a; LOG16 regions used [1, 2, 3, 4, 5, 6, 7, 8]; large-noise coefficient range 6476..7285

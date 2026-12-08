@@ -1,0 +1,36 @@
+c2_k1024: 20/320 instances, 3s
+c2_k1024: 40/320 instances, 8s
+c2_k1024: 60/320 instances, 11s
+c2_k1024: 80/320 instances, 16s
+c2_k1024: 100/320 instances, 18s
+c2_k1024: 120/320 instances, 24s
+c2_k1024: 140/320 instances, 26s
+c2_k1024: 160/320 instances, 32s
+c2_k1024: 180/320 instances, 35s
+c2_k1024: 200/320 instances, 40s
+c2_k1024: 220/320 instances, 42s
+c2_k1024: 240/320 instances, 48s
+c2_k1024: 260/320 instances, 50s
+c2_k1024: 280/320 instances, 55s
+c2_k1024: 300/320 instances, 57s
+c2_k1024: 320/320 instances, 63s
+c2_k1024: wrote pip/calibration/raw_c2_k1024.json (1280 records, wall 63s, cpu 372s)
+c2_k4096: 20/160 instances, 13s
+c2_k4096: 40/160 instances, 24s
+c2_k4096: 60/160 instances, 34s
+c2_k4096: 80/160 instances, 45s
+c2_k4096: 100/160 instances, 55s
+c2_k4096: 120/160 instances, 66s
+c2_k4096: 140/160 instances, 76s
+c2_k4096: 160/160 instances, 86s
+c2_k4096: wrote pip/calibration/raw_c2_k4096.json (640 records, wall 86s, cpu 507s)
+stress: 20/80 instances, 20s
+stress: 40/80 instances, 34s
+stress: 60/80 instances, 47s
+stress: 80/80 instances, 63s
+stress: wrote pip/calibration/raw_stress.json (320 records, wall 64s, cpu 366s)
+c2_offset: 20/40 instances, 17s
+c2_offset: 40/40 instances, 31s
+c2_offset: wrote pip/calibration/raw_c2_offset.json (240 records, wall 31s, cpu 175s)
+c2_k65536: 12/12 instances, 70s
+c2_k65536: wrote pip/calibration/raw_c2_k65536.json (24 records, wall 70s, cpu 402s)
