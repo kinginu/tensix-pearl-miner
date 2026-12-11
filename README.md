@@ -51,24 +51,9 @@ In short: one RTX 5090 is faster than a whole QuietBox, and per watt of input po
 
 ## Pearl V4 (FP8 hard fork) and a Tensix device proposal
 
-Pearl's FP8 hard fork (V4, [PIP-3](https://github.com/pearl-research-labs/pips/blob/main/PIPS/pip-0003.md)) accepts only proofs whose matmul output is bit-identical to an arithmetic model of NVIDIA Hopper (H100) or Blackwell (B200). As of `fp8-scheme` commit `43a6e5f5` (2026-12-07), the activation height is not set on mainnet; pools indicate mid-December 2026 to mid-January 2027. The V3 miner in this repository stops being useful at the fork.
+Pearl's FP8 hard fork (V4, [PIP-3](https://github.com/pearl-research-labs/pips/blob/main/PIPS/pip-0003.md)) accepts only proofs whose matmul output is bit-identical to an arithmetic model of NVIDIA Hopper (H100) or Blackwell (B200), so the V3 miner in this repository stops being useful at the fork.
 
-Reproducing the Blackwell 32-product truncating accumulator bit-exactly on Tensix is possible in principle. Our estimate puts it near one tenth of the rate of a comparable GPU, because the products that fall outside the accumulator window need per-term handling, and they cannot be avoided by operand choice.
-
-We therefore propose a PIP that adds the Blackhole Tensix FPU as a third Device: one LoFi `MVMUL` per 16 products, E4M3 operands loaded as BF16, FP32 `Dst` accumulation, verified by CPU replay like the existing devices. Draft: [`pip-9999.md`](pip/pip-9999.md).
-
-The model agrees bit for bit with one Blackhole core on 2,168,832 output cells. The STARK circuit is a skeleton, and there is no V4 miner kernel yet. Details: [status](pip/STATUS.md).
-
-### What we ask of Tenstorrent
-
-1. Confirm that the arithmetic model (the `STEP` pseudocode in [`pip-9999.md`](pip/pip-9999.md)) matches Blackhole hardware.
-2. Backing when the proposal goes to the Pearl team.
-
-We assume the arithmetic does not change with firmware or software versions, the same assumption Pearl makes for the NVIDIA profiles.
-
-### For the Pearl team
-
-I believe the network is more resilient when more kinds of hardware can mine it. After the fork, every accepted proof depends on the arithmetic of two architectures from one vendor. Tensix is an inference accelerator, so adding it widens the set of hardware that can do Pearl's useful work. The proposed constants equal Hopper's, and a CPU replay, a manifest of the device runs and a STARK skeleton are in place. What would a device proposal need in order to be accepted?
+We have drafted a PIP that adds the Blackhole Tensix FPU as a third Device: one LoFi `MVMUL` per 16 products, E4M3 operands loaded as BF16, FP32 `Dst` accumulation, verified by CPU replay like the existing devices. Status: draft, not submitted. The model agrees bit for bit with the ttsim simulator and with one Blackhole core on 2,168,832 output cells (one core of one P300c board, firmware 19.15.0.0; no other chip or firmware version measured). The STARK circuit is implemented in a fork of the reference implementation (Tensix proofs produced and verified, the H100 and B200 verifier cache unchanged byte for byte, the device not enabled), with a Lean 4 proof of its matmul AIR's soundness; there is no V4 miner kernel yet. The proposal, its evidence and how to reproduce it: [`tensix/` on the `tensix-pip` branch of kinginu/pearl](https://github.com/kinginu/pearl/tree/tensix-pip/tensix).
 
 ## Quick start
 

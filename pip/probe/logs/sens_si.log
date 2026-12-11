@@ -1,6 +1,0 @@
-sens,uniform_k1024,canonical,cells=16384,mismatch=0
-sens,uniform_k1024,lane_halves_swapped,cells=16384,mismatch=0
-sens,uniform_k1024,lanes_even_odd,cells=16384,mismatch=16381
-sens,uniform_k1024,groups_reversed,cells=16384,mismatch=11188
-sens,uniform_k1024,tile_halves_swapped,cells=16384,mismatch=3244
-sens,uniform_k1024,lane_shift4,cells=16384,mismatch=16383
