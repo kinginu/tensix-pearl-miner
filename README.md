@@ -151,6 +151,14 @@ This miner implements Pearl's V3 proof of work (certificate version 3, the int7 
 - Pearl Research Labs for the Pearl reference implementation, whose code is the specification used here.
 - Tenstorrent for tt-metal, the Tensix ISA documentation (including the matrix-unit arithmetic model that the exactness argument rests on) and the board firmware sources.
 
+## Donate
+
+This is a hobby project and donations are entirely optional. If you want to send some anyway, this is a native PRL address on Pearl mainnet (not the bridged token on other chains):
+
+```
+prl1plhatu8dj4x0p23ujlzjjczfkhjygn2cx2yg20e7zpsuw8yykzg5qg6z0xw
+```
+
 ## Licence
 
 Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). No third-party source code is included.
