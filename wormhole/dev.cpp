@@ -80,6 +80,8 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     Cfg& c = S->c;
     c = Cfg{cfg[0], cfg[1], cfg[2], cfg[3], cfg[4], cfg[5], cfg[6], cfg[7], cfg[8], cfg[9], cfg[10], cfg[11], cfg[12], 3, 128};
     const uint32_t KB = 4, AB = 1088, BB = 1088, Mt = c.m / 32, nRB = Mt / 2;
+    for (const char* v : {"PB_KERNEL", "PB_FOLD", "PB_W6", "PB_ONERECT"})
+        if (std::getenv(v)) fprintf(stderr, "pb_open: %s is a Blackhole kernel switch; ignored on Wormhole\n", v);
     if (c.m % 64 || c.PF + 1 >= c.D || (c.Kt / KB) % c.G || c.APT % (4 * c.G) || c.Kt % c.APT || c.Kt % c.KGT) return -2;
     int dev_id = 0;
     if (const char* e = std::getenv("TT_DEV")) dev_id = atoi(e);
@@ -308,6 +310,12 @@ int pb_fill_verify(uint32_t v) {
 }
 
 uint32_t pb_hit_page_bytes() { return S->HP; }
+
+// The kernel switches pb_open used, as "NAME=VALUE ..." (for logs and result files).
+int pb_switches(char* out, uint32_t n) {
+    auto on = [](const char* v) { const char* e = std::getenv(v); return e && atoi(e) != 0 ? 1 : 0; };
+    return snprintf(out, n, "PB_HO=%d PB_DEFER=%d PB_BSTG=%d", on("PB_HO"), on("PB_DEFER"), on("PB_BSTG"));
+}
 
 int pb_close() {
     distributed::Finish(S->mesh->mesh_command_queue(0));

@@ -7,7 +7,8 @@ Inputs: results/tenstorrent_measured.csv (our measurements), results/gpu_referen
 figures, one row per source), results/network.csv (difficulty, block reward, price).
 Every figure shows the same devices in the same order. Power basis everywhere: the device's input power (Tenstorrent:
 board 12 V input from the firmware; GPUs: the board power the source reports). Core-rail efficiency of the
-Tenstorrent chips appears only as a secondary marker. Rows with basis "extrapolated" are drawn as estimates (light
+Tenstorrent chips appears only as a secondary marker. Rows with basis "input power estimated" (rate measured, input
+power derived) are drawn as estimates in the figures that use input power. Rows with basis "extrapolated" are drawn as estimates (light
 fill, dashed outline) and say so in their label.
 Revenue: PRL/day = H * 86400 * R / (D * 2^48), H in MAC/s, D the node difficulty ratio, R the block reward.
 """
@@ -81,7 +82,8 @@ def rows_for(metric, tt, gpus, net):
             lo, hi = (usd_per_day(hlo, net), usd_per_day(hhi, net)) if hlo else (usd_per_day(h, net), None)
         elif metric == "per_kwh":
             lo = usd_per_day(h, net) / (pin * 24 / 1000) if pin else None
-        rows.append((r["figure_label"], lo, hi, True, mark, r.get("basis") == "extrapolated"))
+        est = r.get("basis") == "extrapolated" or (r.get("basis") == "input power estimated" and metric in ("efficiency", "per_kwh"))
+        rows.append((r["figure_label"], lo, hi, True, mark, est))
     for g, rs in gpus.items():
         v = []
         for r in rs:
@@ -160,7 +162,7 @@ def figure(name, title, panels, foot, mode, width=9.0, core_marker=False, estima
     leg = [Patch(facecolor=t["ours"], label="Tenstorrent, measured here"),
            Patch(facecolor=t["theirs"], hatch=HATCH, edgecolor=t["surface"], linewidth=0, label="NVIDIA GPU, third-party reported")]
     if estimate:
-        leg.append(Patch(facecolor=t["est"], edgecolor=t["ours"], linewidth=1.2, linestyle=(0, (3, 2)), label="Tenstorrent, extrapolated"))
+        leg.append(Patch(facecolor=t["est"], edgecolor=t["ours"], linewidth=1.2, linestyle=(0, (3, 2)), label="Tenstorrent, estimate"))
     if core_marker:
         leg.append(Line2D([], [], marker="D", ls="none", markersize=7, mfc=t["surface"], mec=t["ours"], mew=2,
                           label="Tenstorrent core rail only"))
@@ -189,7 +191,9 @@ def main():
             "the 8-chip configuration was not measured.")
     power = ("Power: device input power. Blackhole: firmware board 12 V input of the whole QuietBox, 1,054 W for 4 loaded "
              "chips (chip = 1/4, board = 1/2, for both kernel versions: each chip runs at its 125 W core-rail limit either "
-             "way); GPUs: board power reported by the source.\nHost power is not included anywhere. Wormhole board "
+             "way); GPUs: board power reported by the source. Per-chip input efficiency (estimate) combines the "
+             "one-chip-loaded rate with a quarter of the four-chip box input, so it sits on the high side next to the "
+             "measured box bar.\nHost power is not included anywhere. Wormhole board "
              "input power was not measured (no firmware reading). Wormhole box (8 ASICs): extrapolated from the two-board "
              "pool measurement, not measured.")
     d, r, p = (float(net[k]["value"]) for k in ("difficulty", "block_reward", "price"))

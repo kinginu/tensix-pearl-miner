@@ -21,7 +21,6 @@ The exactness and transcript probes for Wormhole are in [`probes/wormhole/`](../
 | quantity | result |
 |---|---|
 | exactness | golden mode: every hash tile of 3 nonces equal to the reference model on the L chip and on the R chip, and on a whole board as a 1 x 2 mesh (73,728 hash tiles per nonce) |
-| one chip alone, timing mode | L 27.83 TH/s (618 MHz), R 29.45 TH/s (666 MHz) |
 | one board, 1 x 2 mesh, timing mode | 52.88 TH/s with an equal panel split, **54.50 TH/s** with 31 (L) / 33 (R) panels |
 | one L chip on a pool | 26.1 TH/s effective, 10 of 10 shares accepted |
 | one board on a pool | **53.55 TH/s** effective over 28 min, 84 + 84 W chip power, ASIC 48 / 45 C |
@@ -35,7 +34,7 @@ Files: [results/wormhole/n300.txt](../results/wormhole/n300.txt), [docs/RESULTS.
 
 Correction: an earlier version gave 57.3 TH/s for "L + R together". Those runs were sequential, not simultaneous (see above).
 
-The R chip runs about 7 % faster than the L chip at the same 85 W (silicon spread). In a mesh both chips finish a pass together, so the board runs at the pace of the slower chip; giving the R chip more panels (`PEARL_PSPLIT="0=31,33"` for board 0, see [miner/README.md](../miner/README.md)) recovers most of the difference. The best split can differ per board.
+In a mesh both chips finish a pass together, so the board runs at the pace of the slower chip; a per-chip panel split (`PEARL_PSPLIT="0=31,33"` for board 0, see [miner/README.md](../miner/README.md)) balances the two; the best split can differ per board.
 
 Resets: on a four-board host a reset of one n300 left that board unable to open (Ethernet heartbeat timeout), and only a reset of all boards recovered it. After a hang the supervisor therefore stops every board and then resets all of them (`tt-smi -r`), at most once per hour; otherwise everything stays stopped.
 
@@ -50,7 +49,7 @@ The 0.2.0 kernel changes (docs/DESIGN.md section 11) are Blackhole changes. On W
 | `PB_FOLD` (row-chunk MOP) | not ported: the Blackhole MOP relies on Blackhole's kernel-throttle hooks and its Dst and replay layout; it needs its own Wormhole version and a silicon check |
 | `PB_W6` (three B' panel slots) | not ported: three panel slots (1,253,376 bytes) plus the A' ring do not fit the Wormhole L1 with the current ring settings |
 
-Kernel switches are set in the environment, as on Blackhole (`PB_HO=1 PB_DEFER=1 PB_BSTG=1 miner/pearl-miner offline ...`). `PEARL_N300_CHIP=L` or `R` runs one chip of an n300 alone (measurements only; mining uses both chips as a mesh).
+Kernel switches are set in the environment, as on Blackhole (`PB_HO=1 PB_DEFER=1 PB_BSTG=1 miner/pearl-miner offline ...`). `PEARL_N300_CHIP=L` or `R` runs one chip of an n300 alone (measurements only; mining uses both chips as a mesh); for 0.2.0 only `L` was exercised, in golden mode.
 
 ## Wormhole vs Blackhole in the transcript code
 

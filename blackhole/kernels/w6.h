@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Block schedule of a state page and B' panel load order. Default: block row rb holds tile rows 2 rb, 2 rb + 1 of
-// one panel. PB_W6 ("1 x 6 staggered", docs/DESIGN.md): one A' tile row per step t, half 0 against the X chain (even
-// panels, panel 2 f for flow f), half 1 against the Y chain (odd panels, half a flow later; panel 1 again at the end).
+// Block schedule of a state page and B' panel load order: by default two A' tile rows against one panel; with PB_W6
+// (docs/DESIGN.md section 11) one tile row, Dst half 0 against the even panels and half 1 against the odd ones.
 #pragma once
 #include <cstdint>
 

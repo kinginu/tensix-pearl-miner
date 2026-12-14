@@ -90,14 +90,22 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     Cfg& c = S->c;
     c = Cfg{cfg[0], cfg[1], cfg[2], cfg[3], cfg[4], cfg[5], cfg[6], cfg[7], cfg[8], cfg[9], cfg[10], cfg[11], cfg[12], 3, 128};
     const uint32_t KB = 4, AB = 1088, BB = 1088, Mt = c.m / 32, nRB = Mt / 2;
+    if (const char* k = std::getenv("PB_KERNEL"); k && std::string(k) != "0.1.0" && std::string(k) != "0.2.0") {
+        fprintf(stderr, "pb_open: PB_KERNEL must be 0.1.0 or 0.2.0 (or unset), not '%s'\n", k);
+        return -5;
+    }
     Switches& w = g_sw;
     w.fold = sw_env("PB_FOLD", 4); w.ho = sw_env("PB_HO", 1) ? 1 : 0; w.defer = sw_env("PB_DEFER", 1) ? 1 : 0;
     w.bstg = sw_env("PB_BSTG", 1) ? 1 : 0; w.onerect = sw_env("PB_ONERECT", 1) ? 1 : 0;
     // PB_W6 needs an even P: unset, it is on only then; set to 1 with an odd P, pb_open refuses (-7)
     w.w6 = sw_env("PB_W6", c.P % 2 == 0 ? 1 : 0) ? 1 : 0;
-    // T1H, T1HN and NBH are the same in both versions (0, 0, 2), so PB_KERNEL does not change them
+    // T1H, T1HN and NBH have the same default in both versions, so PB_KERNEL does not change them
     auto envu = [](const char* v, uint32_t d) { const char* e = std::getenv(v); return e ? (uint32_t)atoi(e) : d; };
-    w.t1h = envu("PB_T1H", 0) & 3u; w.t1hn = envu("PB_T1HN", 0) & 3u; w.nbh = std::min<uint32_t>(4u, envu("PB_NBH", 2));
+    w.t1h = envu("PB_T1H", 0); w.t1hn = envu("PB_T1HN", 0); w.nbh = std::min<uint32_t>(4u, envu("PB_NBH", 2));
+    if (w.t1h > 2 || w.t1hn > 2) {
+        fprintf(stderr, "pb_open: PB_T1H and PB_T1HN take 0, 1 or 2\n");
+        return -5;
+    }
     if (w.fold > 4) return -5;
     if (w.w6 && c.P % 2) return -7;
     const uint32_t t1any = std::max(w.t1h, w.t1hn);

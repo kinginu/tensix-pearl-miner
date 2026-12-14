@@ -1,7 +1,12 @@
 Kernel 0.2.0 on a pool: stability run, 2026-12-11 07:46 UTC to 2026-12-13 10:13 UTC (50.44 h), two Blackhole chips of
 one QuietBox (P300c, 125 W per ASIC), HeroMiners, an earlier build of the same kernel (switches PB_FOLD=4 PB_HO=1
-PB_DEFER=1 PB_BSTG=1 PB_ONERECT=1 PB_W6=1 PB_T1H=0 PB_NBH=2, the 0.2.0 defaults). A stability statement: the chips are
-not the same as in the kernel comparison (results/kernel-versions/), so the rates are not a kernel comparison.
+PB_DEFER=1 PB_BSTG=1 PB_ONERECT=1 PB_W6=1 PB_T1H=0 PB_NBH=2, the 0.2.0 defaults), on the QuietBox of the kernel
+comparison (results/kernel-versions/). A stability statement, not a kernel comparison.
+
+Effective rate = valid hash tiles (passes that finished before their job changed) counted by the miners' cumulative
+counters from the start of the window, x 256 x 4096 MAC, divided by the wall time of the whole window, so downtime and
+job switches count against it; passes x MAC per pass / hours does not reproduce it, because stale passes are counted
+as passes but not as valid tiles.
 
                                 chip A          chip B          both
 passes                          804,242         761,476         1,565,718

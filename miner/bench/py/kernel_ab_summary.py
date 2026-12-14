@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import statistics as st
+import sys
 
 HW, DPL = 256, 4096
 
@@ -34,6 +35,8 @@ def run_stats(d, chip, skip):
     start = next((r for r in recs if r.get("kind") == "start"), {})
     passes = [r for r in recs if r.get("kind") == "pass"]
     win = [r for r in passes if r["t"] > skip]
+    if not win:
+        sys.exit(f"{d}: no pass finished after the first {skip:.0f} s; the run is too short for this window")
     t_end = win[-1]["t"]
     rate = len(win) * cfg["tiles_pass"] * HW * DPL / (t_end - skip) / 1e12
     mcyc = st.median(r["dev_us"] for r in win) * cfg["aiclk_mhz"] / 1e6
@@ -45,7 +48,8 @@ def run_stats(d, chip, skip):
         sel = [r["chips"][0] for r in tel if wall0 + skip < r["t"] <= wall0 + t_end]
         out.update(aiclk=st.mean(c["aiclk"] for c in sel), watts=st.mean(c["tdp_w"] for c in sel), asic_c=st.mean(c["asic_c"] for c in sel))
     elif wall0 and os.path.exists(os.path.join(d, "telemetry.txt")):
-        devs = sorted(int(x.split("!")[1]) for x in os.listdir("/sys/class/tenstorrent")) if os.path.isdir("/sys/class/tenstorrent") else []
+        sysfs = os.environ.get("PEARL_SYSFS", "/sys/class/tenstorrent")   # as miner/env.sh
+        devs = sorted(int(x.split("!")[1]) for x in os.listdir(sysfs)) if os.path.isdir(sysfs) else []
         k = 1 + 6 * (devs.index(chip) if chip in devs else chip)
         rows = []
         for line in open(os.path.join(d, "telemetry.txt")):

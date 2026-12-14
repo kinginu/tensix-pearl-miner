@@ -173,8 +173,10 @@ def run_pool(dev, args, logdir):
     vp = ctx.Process(target=share_worker.share_main, args=(vq, logdir, args.socket, chip, args.control_every))
     cp = ctx.Process(target=workers.checker_main, args=(cq, os.path.join(logdir, "checks.jsonl"), args.check_threads)) if args.check_every else None
     vp.start()
+    core.CHILDREN.append((vp, vq))
     if cp:
         cp.start()
+        core.CHILDREN.append((cp, cq))
     out.rec(dict(kind="config", chip=chip, m=args.m, n=dev.n, k=pc.K, dpl=pc.DPL, r=pc.R, panels=args.panels, ncores=dev.ncores,
                  nonce_len=pc.NONCE_LEN, nonce_salt=os.environ["PEARL_NONCE_SALT"], check_every=args.check_every,
                  tiles_pass=tiles_pass, aiclk_mhz=dev.mhz, a_threads=args.a_threads, b_threads=args.b_threads,

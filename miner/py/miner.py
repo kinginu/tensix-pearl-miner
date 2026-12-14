@@ -68,7 +68,7 @@ class Device:
         if self.has_tel:
             L.pb_tel.argtypes = [P]
         self.hp = L.pb_hit_page_bytes()
-        self.switches = ""   # kernel switches in effect (Blackhole library; see blackhole/README.md)
+        self.switches = ""   # kernel switches in effect (see blackhole/README.md, wormhole/README.md)
         if hasattr(L, "pb_switches"):
             buf = ctypes.create_string_buffer(256)
             L.pb_switches.argtypes = [ctypes.c_char_p, U32]
@@ -97,6 +97,7 @@ class Device:
             # exit code 5, not 3: the supervisor reads 3 as a pool halt and would restart without counting a failure
             log_event(f"pb_submit rc {rc}: closing the device")
             self.lib.pb_close()
+            stop_children()
             sys.exit(5)
         return float(t[0])
 
@@ -137,6 +138,20 @@ class Device:
 
 
 EVENTS = None
+
+
+CHILDREN = []   # (process, queue) of the side processes (verifier, checker), stopped on an early exit
+
+
+def stop_children():
+    """Stop the side processes the way a normal end does: a stop message, a bounded join, then terminate."""
+    for p, q in CHILDREN:
+        if p.is_alive():
+            q.put(("stop",))
+    for p, _ in CHILDREN:
+        p.join(30)
+        if p.is_alive():
+            p.terminate()   # host-only processes; they hold no device
 
 
 def log_event(msg: str):
@@ -283,8 +298,10 @@ def run_mine(dev: Device, args, out, logdir):
     vp = ctx.Process(target=workers.verifier_main, args=(vq, os.path.join(logdir, "shares.jsonl"), share_nbits, args.control_every))
     cp = ctx.Process(target=workers.checker_main, args=(cq, os.path.join(logdir, "checks.jsonl"), args.check_threads)) if args.check_every else None
     vp.start()
+    CHILDREN.append((vp, vq))
     if cp:
         cp.start()
+        CHILDREN.append((cp, cq))
     out.write(json.dumps(dict(kind="config", m=args.m, n=dev.n, k=pc.K, dpl=pc.DPL, r=pc.R, panels=args.panels, ncores=dev.ncores,
                               share_nbits=hex(share_nbits), share_bound=hex(share_bound), p_share_tile=(share_bound + 1) / 2 ** 256,
                               loose_bound=hex(loose_bound), check_every=args.check_every, job_seconds=args.job_seconds,

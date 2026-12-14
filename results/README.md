@@ -4,7 +4,7 @@ Since version 0.2.0 the summaries quote per-chip kernel figures as the all-chip 
 
 | file | backs |
 |---|---|
-| `tenstorrent_measured.csv` | the Tenstorrent bars in the README figures, and the other headline measurements; column `basis` marks the one extrapolated row |
+| `tenstorrent_measured.csv` | the Tenstorrent bars in the README figures, and the other headline measurements; column `basis`: `measured`, `extrapolated` (not measured), or `input power estimated` (rate measured, input power derived from the whole-box reading) |
 | `gpu_reference.csv` | third-party GPU hashrate and power, one row per source, with URL and fetch date |
 | `network.csv` | difficulty, block reward, price used for the revenue figure and the README's revenue line |
 | `kernel-versions/blackhole.txt` | the reference metric: kernel 0.1.0 and 0.2.0 on each of 4 Blackhole chips, per-chip table and averages |

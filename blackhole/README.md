@@ -17,7 +17,7 @@ Each chip is opened by its own process as a single-chip mesh, with 110 worker co
 
 ## Kernel switches
 
-Environment variables read when the device is opened (`pb_open`). An unset switch takes its default, which is the version 0.2.0 kernel. `PB_KERNEL=0.1.0` sets the default of every switch below to off, which gives the version 0.1.0 kernel; a switch set explicitly still wins, so single changes can be compared. The switches in effect are printed at start and stored in the `start` and `config` records of the run logs. How each change works: [docs/DESIGN.md](../docs/DESIGN.md) section 11.
+Environment variables read when the device is opened (`pb_open`). An unset switch takes its default, which is the version 0.2.0 kernel. `PB_KERNEL=0.1.0` sets the default of every switch below to off, which gives the version 0.1.0 kernel (`0.2.0` or unset: the defaults; any other value makes `pb_open` fail); a switch set explicitly still wins, so single changes can be compared. The switches in effect are printed at start and stored in the `start` and `config` records of the run logs. How each change works: [docs/DESIGN.md](../docs/DESIGN.md) section 11.
 
 | switch | 0.2.0 default | 0.1.0 | effect |
 |---|---|---|---|

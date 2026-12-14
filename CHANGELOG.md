@@ -15,7 +15,7 @@ Blackhole kernel. The Wormhole kernel is unchanged by default.
 - Stability: two chips mined on a pool with the 0.2.0 kernel for 50.4 h: 3,912 shares accepted, 0 rejected, 0 locally invalid, 783 of 783 completeness checks equal, no hangs or restarts ([results/pool/stability-v020-50h.txt](results/pool/stability-v020-50h.txt)).
 - Optional TRISC1 hashing (`PB_T1H`, off) with per-face claims, so the pack thread can never wait on TRISC1.
 - A pass the device refuses to start makes the miner close the chip and exit with code 5, which the supervisor counts as a failure (exit code 3 stays reserved for a pool halt).
-- Version shown by `./mine.sh --version`, `miner.py --version` and at start; run logs record the version and the kernel switches.
+- Version shown by `./mine.sh --version`, `miner.py --version` and at start; run logs record the version and the kernel switches (on Wormhole the three ported switches).
 - Golden mode: `--nonces N`. Negative control `PB_BMASK=-2` (corrupts B' on the host; a golden check must fail).
 - Measurement tools: `miner/bench/kernel_ab.sh` and `miner/bench/py/kernel_ab_summary.py` (the reference metric above).
 - Wormhole: tested with the 0.2.0 host code (golden mode exact on one n300 chip, must-fail control fails; the 1 x 2 mesh mode was not re-run). `PB_HO`, `PB_DEFER` and `PB_BSTG` are ported to the Wormhole kernel behind switches, off by default (exact, rate not yet measured); `PB_FOLD` and `PB_W6` are not ported; `PB_ONERECT` is not needed there ([wormhole/README.md](wormhole/README.md)). `PEARL_N300_CHIP=L|R` runs one chip of an n300 alone.

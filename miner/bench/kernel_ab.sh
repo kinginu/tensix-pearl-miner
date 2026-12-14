@@ -1,8 +1,6 @@
 #!/bin/bash
-# kernel_ab.sh CHIP OUT MINUTES ARM... : offline mining on one unit, one run per ARM in the order given, with KMD
-# telemetry, for comparing kernel versions on the same chip. ARM is NAME or NAME:VAR=VALUE,VAR=VALUE (environment of
-# that run), e.g. v010:PB_KERNEL=0.1.0 v020. Logs: OUT/NAME/. Evaluate with py/kernel_ab_summary.py.
-# Only one chip of the machine should be loaded while this runs; it refuses a busy board.
+# kernel_ab.sh CHIP OUT MINUTES ARM...: one offline mining run per ARM (NAME or NAME:VAR=VALUE,...) on one chip, logs in
+# OUT/NAME, e.g. v010:PB_KERNEL=0.1.0 v020; load no other chip meanwhile. Evaluate with py/kernel_ab_summary.py.
 . "$(dirname "$0")/../env.sh"
 B=$ROOT/miner/bench
 CHIP=$1; OUT=$2; MIN=$3; shift 3

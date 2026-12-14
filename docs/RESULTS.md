@@ -129,8 +129,6 @@ Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-1
 | full board, golden mode, 1 x 2 mesh | exact: 73,728 hash tiles per nonce, equal and 31 / 33 panel split |
 | firmware limits | TDP 85 W, TDC 160 A, throttle 75 C, aiclk max 1000 MHz |
 | under full load | every chip at 84-85 W, 109-111 A, 770-780 mV: the per-ASIC TDP binds (TDC and the thermal limit do not) |
-| L chip alone, 8 x 8 grid, timing mode | 27.83 TH/s at 618-623 MHz |
-| R chip alone, 8 x 8 grid, timing mode | 29.45 TH/s at 665-666 MHz |
 | one board, 1 x 2 mesh, timing mode | 52.88 TH/s with an equal panel split; **54.50 TH/s** with 31 (L) / 33 (R) panels |
 | one L chip on a pool | 26.1 TH/s effective, 10 of 10 shares accepted |
 | **one board on a pool** (L + R mesh) | **53.55 TH/s** effective over 28 min, 84 + 84 W, ASIC 48 / 45 C |
