@@ -2,6 +2,19 @@
 
 Rates are in TH/s (10^12 int7 multiply-accumulates per second). Kernel versions are compared with the reference metric defined in [docs/RESULTS.md](docs/RESULTS.md) section 8: every chip of a machine measured on its own (one chip loaded at a time, offline mining, 8-minute runs, the first 2 minutes discarded), then averaged over the chips.
 
+## Unreleased
+
+Blackhole boards with any worker grid. The kernel and its results on the P300c are unchanged.
+
+- **The worker grid comes from the device.** The host side derives the core count, the pass width n, the panel arithmetic and the default offline share-bound rate from the opened chip; nothing assumes 110 cores any more. `PEARL_NCORES`, if set, must equal the device's count or the miner closes the chip and stops with a message. The layout chosen at open (grid, dispatch, NoC columns, multicast rectangles) is printed and stored in the run logs; the status screen shows the cores per chip.
+- **Supported grids**: whatever tt-metal reports, 110, 120, 130 or 140 workers on Blackhole depending on harvesting and dispatch. Tested on 110 (golden mode of both kernels, the must-fail control, a 5-minute mining run at the 0.2.0 cycle count) and on reduced grids made with `PB_GRID_NX` / `PB_GRID_NY` (10 x 10, 9 x 10, 8 x 10, 7 x 10, 11 x 7, 9 x 9; golden-exact with both kernels, `PB_W6` and `PB_ONERECT` on and off). 120, 130 and 140 follow the same code path and are untested ([results/grids/blackhole.txt](results/grids/blackhole.txt); tt-metal 159280f0, firmware 19.15.0.0).
+- **Ethernet dispatch option** (`PB_DISPATCH_ETH=1`, `./mine.sh --dispatch-eth`, `--dispatch-eth` of the miners): one more worker column where tt-metal allows it. With the tt-metal version tested, the P300c refuses it at open (its core descriptor lists 14 Ethernet dispatch cores, the chip has 12); the miner reports tt-metal's message and stops.
+- **Self-checking one-rectangle multicast**: `PB_ONERECT=1` merges a row's two worker runs into one multicast rectangle only if every column between them holds no Tensix core in tt-metal's soc descriptor; otherwise it falls back to one rectangle per run and logs why. Up to three rectangles per row are supported.
+- **Staged start** (`PB_RAMP_MS=MS`, `./mine.sh --ramp-ms MS`; off by default): for MS milliseconds at start and after an idle period, the grid rows of each pass start one after the other, so the load rises one row at a time instead of all cores at once. Golden-exact. At the firmware telemetry's time scale (about 8 samples per second) it does not lower the start-up rise on a P300c (about 110 W between two samples with and without) and the peak sample is higher (171-173 W against 147-189 W) because the clock stays high until the power limit acts; whether it helps a supply that trips on the load step has to be checked on that supply ([blackhole/README.md](blackhole/README.md), "Staged start").
+- `pb_open` checks that the buffers fit the free DRAM (B' grows with the core count) and closes the device on its own error returns; the miners name the failing check.
+- `pearl-miner start` passes `PB_*` variables on to the miners. Offline: `--nominal-tmacs-core` (default 1.249 T MAC/s per core on Blackhole) when `--nominal-tmacs` is not given.
+- Note for P150 and other boards: check the `layout:` line, run golden mode on one chip first, and if it fails use `PB_ONERECT=0` ([blackhole/README.md](blackhole/README.md), "Other boards").
+
 ## 0.2.0 (2026-12-14)
 
 Blackhole kernel. The Wormhole kernel is unchanged by default.

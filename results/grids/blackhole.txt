@@ -1,0 +1,116 @@
+Blackhole worker grids, Ethernet dispatch and staged start, 2026-12-14 (UTC).
+
+One P300c chip (chip 2 of a QuietBox, the other three chips idle), firmware bundle 19.15.0.0, firmware limit 125 W per
+ASIC (core rail), tt-metal 159280f0 (a local branch of upstream tt-metal), this repository's tree.
+The device library takes the grid from tt-metal; the reduced grids are the first columns / rows of the 11 x 10 grid
+(PB_GRID_NX / PB_GRID_NY). "rect": the A' multicast per grid row, "one" = one rectangle over both worker runs (NoC
+columns 1..7 and 10..13, with the router column 8 and the DRAM column 9 between them, from tt-metal's soc
+descriptor), "per run" = one rectangle per run of columns, "fallback" = PB_ONERECT=1 but the self-check refused the
+merged rectangle (a soc descriptor copy with column 9 marked Tensix, PB_SOC_DESC). Kernel 0.2.0 unless noted
+(0.1.0 = PB_KERNEL=0.1.0, which also means one rectangle per run).
+
+1. Ethernet dispatch (PB_DISPATCH_ETH=1)
+
+tt-metal refuses to open the P300c chip with Ethernet dispatch, before any firmware is loaded:
+    No core coordinate found at location: (0, 12, ETH, LOGICAL)
+    (tt::umd::SocDescriptor::translate_coord_to, from L1BankingAllocator::generate_config)
+Its Blackhole core descriptor for Ethernet dispatch lists 14 Ethernet dispatch cores; this chip has 12. The miner
+prints that message and stops (pb_open -9); the next open with the default Tensix dispatch worked. 120 workers
+(12 x 10) could therefore not be run on this board, and 130 / 140 need unharvested or 1-harvested chips: those three
+grids follow the same code path and are untested.
+
+2. Golden mode (every hash tile of 3 nonces, both slots, against the reference model)
+
+grid            kernel / switches              rect       m    n      tiles bad  hit lists   result
+11 x 10 = 110   0.2.0                          one        256  42240  0          equal       3 / 3 ok
+11 x 10 = 110   0.2.0                          one        128  21120  0          equal       3 / 3 ok
+11 x 10 = 110   0.1.0                          per run    256  42240  0          equal       3 / 3 ok
+11 x 10 = 110   0.1.0                          per run    128  21120  0          equal       3 / 3 ok
+11 x 10 = 110   0.2.0, PB_BMASK=-2 (control)   one        128  21120  31680      differ      0 / 3 ok (must fail: fails)
+11 x 10 = 110   0.2.0, soc check refused       fallback   256  42240  0          equal       3 / 3 ok
+10 x 10 = 100   0.2.0                          one        256  38400  0          equal       3 / 3 ok
+10 x 10 = 100   0.1.0                          per run    256  38400  0          equal       3 / 3 ok
+10 x 10 = 100   0.2.0, PB_W6=0                 one        256  38400  0          equal       3 / 3 ok
+9 x 10 = 90     0.2.0                          one        256  34560  0          equal       3 / 3 ok
+9 x 10 = 90     0.1.0                          per run    256  34560  0          equal       3 / 3 ok
+9 x 10 = 90     0.2.0, PB_ONERECT=0            per run    256  34560  0          equal       3 / 3 ok
+9 x 10 = 90     0.2.0, 3 panels (W6 off)       one        256  25920  0          equal       3 / 3 ok
+9 x 10 = 90     0.2.0, PB_BMASK=-2 (control)   one        128  17280  25920      differ      0 / 3 ok (must fail: fails)
+8 x 10 = 80     0.2.0 (second run 1 column)    one        256  30720  0          equal       3 / 3 ok
+7 x 10 = 70     0.2.0 (one run)                one        256  26880  0          equal       3 / 3 ok
+11 x 7 = 77     0.2.0                          one        256  29568  0          equal       3 / 3 ok
+9 x 9 = 81      0.2.0                          one        256  31104  0          equal       3 / 3 ok
+
+Open-time checks: --m 64 --panels 1000 at 110 cores stops before allocating ("the buffers need 5.79 GB per DRAM bank
+(8 banks), 4.27 GB are free: at most 736 panels fit at 110 cores"); PEARL_NCORES=110 on a 10 x 10 grid stops with
+"PEARL_NCORES=110 but the device has 100 worker cores"; both close the device cleanly.
+Host generator (no device, miner/py/test_gen.py): E_A, E_B and the A' / B' tile layouts equal the reference model at
+110 and at 120 cores (PEARL_NCORES=120).
+
+3. Offline mining at 110 workers (regression against 0.2.0)
+
+miner/bench/kernel_ab.sh (m 16384, 32 panels, new synthetic job every 190 s, every share through the official
+verifier, completeness check every 100th nonce), 5 minutes, the first 120 s discarded; evaluated with
+miner/bench/py/kernel_ab_summary.py.
+
+chip  grid            T MAC/s  M cycles/pass  aiclk MHz  W (core)  ASIC C  passes in window  energy per MAC
+2     11 x 10 = 110     97.39          205.1        882     124.4    55.7  775               1.277 pJ
+
+The 0.2.0 reference for this chip (results/kernel-versions/blackhole.txt, 8 minutes): 96.48 T MAC/s, 205.1 M
+cycles per pass, 874 MHz, 124.5 W, 57.5 C. Shares 104 of 104 accepted by the official verifier (device hash equal
+to the reference model for each), 11 of 11 control shares rejected, 13 of 13 completeness checks equal. No hangs.
+
+4. Staged start (PB_RAMP_MS)
+
+Golden mode with PB_RAMP_MS=500 (every golden pass starts after an idle gap, so each runs with the largest row
+step, one row at a time): 0.2.0 at 110 cores m 256 / m 128, 0.1.0 at 110 cores, 0.2.0 at 9 x 10: 3 / 3 nonces ok
+each, 0 tiles bad; PB_RAMP_MS=20000 at m 128 (two passes with a row step): 3 / 3 ok; the PB_BMASK=-2 control with
+the ramp fails as it must.
+
+Offline mining, 3-minute runs on the same chip, 150 s idle before each; rate over the window after 60 s (the ramp
+does not change the rate after it ends):
+arm               T MAC/s  M cycles/pass  aiclk  W (core)
+no ramp             97.43          205.1    880     124.5
+PB_RAMP_MS=5000     97.43          205.1    881     124.3
+PB_RAMP_MS=10000    97.42          205.1    880     124.4
+Shares and completeness checks in all ramp runs: every share accepted by the verifier, every control rejected,
+every completeness check equal.
+
+Start of the run (KMD hwmon, sampled every 50 ms; the firmware updates it about 8 times a second). t = 0 at the
+first sample above 40 W (the chip idles at 27-29 W, 800 MHz):
+arm (run)                 largest rise between samples  peak sample  steady (125 W, clock < 900 MHz) after
+no ramp (two runs)        107 W                         147 W        2.2 s
+no ramp (start of the
+  5-minute run above)     151 W                         189 W        5.4 s
+PB_RAMP_MS=5000 (run 1)   125 W                         192 W        6.3 s
+PB_RAMP_MS=5000 (run 2)   108 W                         171 W        6.4 s
+PB_RAMP_MS=10000          109 W                         173 W        11.1 s
+Run 1 of PB_RAMP_MS=5000 used an earlier schedule (a target mean load rather than a bound on the rows running at
+once); run 2 and the 10 s run use the released one.
+
+Core power, 0.25 s maxima (aiclk MHz / W):
+t (s)    no ramp      5 s ramp (run 2)   10 s ramp
+0.0      1350 / 51    1350 / 52          1350 / 51
+0.5      1350 / 40    1350 / 40          1350 / 39
+1.0      1350 / 120   1350 / 48          1350 / 48
+1.5      1050 / 147   1350 / 46          1350 / 48
+2.0       900 / 125   1350 / 48          1350 / 48
+2.5       893 / 125   1350 / 71          1350 / 56
+3.0       893 / 125   1350 / 160         1350 / 47
+3.5       893 / 125   1306 / 152         1350 / 122
+4.0       887 / 125   1300 / 154         1350 / 122
+5.0       887 / 125   1137 / 141         1350 / 148
+6.0       893 / 125    931 / 130         1337 / 167
+7.0       887 / 125    887 / 125         1337 / 156
+8.0       887 / 125    887 / 125         1175 / 170
+9.0       887 / 125    887 / 125         1068 / 152
+10.0      887 / 125    887 / 125         1025 / 148
+11.0      887 / 125    887 / 125          900 / 126
+
+Without the ramp the two warm-up passes and the first mining pass each switch the whole grid on at 1350 MHz; with
+it the warm-up passes run one row at a time (46-48 W) and later passes climb row by row. Within each pass of the
+ramp the load still climbs from one row to its peak in about one row's work (150 ms), which the telemetry cannot
+resolve, and the clock stays at 1350 MHz until the power limit acts, so the samples swing between about 60 and 170 W
+from pass to pass until the ramp ends. On this board the staged start therefore does not lower the rise or the peak
+that the firmware telemetry shows; what it changes is the size of the instantaneous step (one grid row instead of
+all cores), which only a faster measurement at the supply can show.

@@ -97,7 +97,9 @@ Kernel-version comparison (the reference metric of docs/RESULTS.md section 8), o
 
 Multi-chip offline benchmark on Blackhole (four loaded chips draw over 1 kW at the board inputs, so it needs an explicit opt-in): `ALLOW_MULTI_CHIP=1 miner/bench/run_box.sh TAG 16 20 0 1 2 3 -- --check-every 100 --check-threads 2 --nominal-tmacs 95 --b-threads 4`, then `.venv/bin/python miner/bench/py/box_summary.py logs/bench/TAG`. Board input power appears in the summary only if a board power log (`ttpower-YYYYMMDD.csv`, columns `timestamp_utc`, one column per board in W, total W) is found in `PEARL_BOARD_POWER_DIR`.
 
-Power-test knobs (any non-default value gives wrong hashes; never use them for mining): `PB_GRID_NX`, `PB_GRID_NY` (smaller grid), `PB_FIDELITY`, `PB_KREP`.
+Power-test knobs (any non-default value gives wrong hashes; never use them for mining): `PB_FIDELITY`, `PB_KREP`. `PB_GRID_NX`, `PB_GRID_NY` (a smaller grid: the first columns and rows) keep the hashes exact; the host side takes the core count from the opened device.
+
+Grid and start options (Blackhole, [blackhole/README.md](../blackhole/README.md)): `--dispatch-eth` (`PB_DISPATCH_ETH=1`) opens the chip with Ethernet dispatch, `--ramp-ms MS` (`PB_RAMP_MS`) staggers the start of the grid rows over MS milliseconds; both work with `miner.py`, `pool_miner.py` and `./mine.sh`, and `pearl-miner start` passes `PB_*` variables on to the miners. Without `--nominal-tmacs`, the offline share bound uses `--nominal-tmacs-core` (or 1.249 T MAC/s per core on Blackhole) times the device's core count.
 
 ## Tests without a device
 
