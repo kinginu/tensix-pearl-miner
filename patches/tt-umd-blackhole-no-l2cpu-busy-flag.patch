@@ -1,0 +1,29 @@
+From 05d1cfa8d385ea84af7b3e50295332a5ca686415 Mon Sep 17 00:00:00 2001
+From: kinginu <87055402+kinginu@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:23:59 +0000
+Subject: [PATCH] Blackhole: leave L2CPU out of the busy power flags
+
+A Tensix-only workload does not use the X280 clusters; requesting
+L2CPU_ENABLE at open keeps their clocks running.
+
+---
+ tt-umd/src/pcie/power_state.hpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tt-umd/src/pcie/power_state.hpp b/tt-umd/src/pcie/power_state.hpp
+index 4fd47805..5314bf91 100644
+--- a/tt-umd/src/pcie/power_state.hpp
++++ b/tt-umd/src/pcie/power_state.hpp
+@@ -25,7 +25,7 @@ inline int power_aware_open_flags(tt::ARCH arch, const SemVer &kmd_version) {
+ // Number of low-order bits of the power flags that are TT_POWER_FLAG_* values, as the KMD expects them.
+ inline constexpr uint8_t KMD_POWER_FLAG_BITS = 4;
+ 
+-inline constexpr uint16_t BUSY_POWER_FLAGS =
+-    TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_L2CPU_ENABLE | TT_POWER_FLAG_TENSIX_ENABLE;
++// L2CPU is left out of the busy flags: a Tensix-only workload does not use the X280 clusters
++inline constexpr uint16_t BUSY_POWER_FLAGS = TT_POWER_FLAG_MRISC_PHY_WAKEUP | TT_POWER_FLAG_TENSIX_ENABLE;
+ 
+ }  // namespace tt::umd
+-- 
+2.43.0
+

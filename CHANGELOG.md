@@ -2,6 +2,17 @@
 
 Rates are in TH/s (10^12 int7 multiply-accumulates per second). Kernel versions are compared with the reference metric defined in [docs/RESULTS.md](docs/RESULTS.md) section 8: every chip of a machine measured on its own (one chip loaded at a time, offline mining, 8-minute runs, the first 2 minutes discarded), then averaged over the chips.
 
+## Unreleased
+
+Blackhole: two more optional tt-metal patches, and a note on measurement conditions. The miner itself does not change behaviour; nothing applies the patches automatically.
+
+- **Dest clock gating patch** ([patches/](patches/README.md), not part of upstream tt-metal): tt-metal's BRISC firmware turns off the Dst register-file clock gaters that Blackhole enables from reset; the patch writes the reset value instead. **+1.8 % at 110 workers, +1.9 % at 120** (mean over 4 chips, paired, both orders), cycles per pass unchanged, golden-exact with both kernels and both dispatch modes. Regenerate tt-metal's precompiled firmware after applying it.
+- **L2CPU patch** for tt-metal's UMD: leave the X280 CPU clocks off while the miner holds the chip. +0.4 % (2 chips), golden-exact. Needs a tt-metal whose UMD opens the device power-aware (upstream `4c605266` or newer).
+- **All three patches** (with Ethernet dispatch, 120 workers) against the defaults on stock tt-metal: **100.1 -> 103.9 TH/s per chip, +3.7 %** (mean over 4 chips; median +3.6 %) at the same power ([results/patches/blackhole.txt](results/patches/blackhole.txt)).
+- Ethernet dispatch re-measured on 4 chips: 120 workers +1.2 % over 110 (mean; the earlier one-chip figure was +2.2 to +2.6 %). At 120 workers a P300c chip runs close to the firmware's 800 MHz clock floor.
+- Measurement conditions: the per-chip reference figures published so far were taken while a telemetry logger on the test host kept every idle chip's power flags on, which lowered one-chip-loaded rates by about 1-1.7 %; paired gains are unaffected. The new figures were taken without that effect ([results/patches/blackhole.txt](results/patches/blackhole.txt), section 4).
+- Blackhole kernels build on newer tt-metal: `fold_mop.h` uses `TT_OP_REPLAY` instead of `lltt::replay_insn`, which newer tt-metal no longer exposes to kernels (the same instruction word). Tested on upstream tt-metal `b0eb80aa` and `4c605266`.
+
 ## 0.2.1 (2026-12-14)
 
 Blackhole: the worker grid comes from the device instead of being fixed at 110 cores. Tested on a P300c with 110 workers, with 120 workers (Ethernet dispatch on a patched tt-metal) and with reduced grids (below); 130 and 140 workers are the counts tt-metal's core descriptors give for chips with 14 Tensix columns, and were not run. The kernel and its results on the P300c are unchanged.

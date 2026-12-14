@@ -16,7 +16,7 @@ inline void pb_fold_mop() {
     }
         .set(ADDR_MOD_6);
     // replay entries 0..14 are the first 15 MVMULs of the stock 32x32 sequence; entry 15 (ADDR_MOD_5) becomes loop op 1
-    ckernel_template tmp(1, 2, lltt::replay_insn(math::replay_buf_offset, 15), TT_OP_MVMUL(p_setrwc::CLR_NONE, 0, ADDR_MOD_5, 0));
+    ckernel_template tmp(1, 2, TT_OP_REPLAY(math::replay_buf_offset, 15, 0, 0), TT_OP_MVMUL(p_setrwc::CLR_NONE, 0, ADDR_MOD_5, 0));
     tmp.set_last_inner_loop_instr(TT_OP_MVMUL(p_setrwc::CLR_A, 0, ADDR_MOD_6, 0));
     tmp.set_last_outer_loop_instr(TT_OP_MVMUL(p_setrwc::CLR_A, 0, ADDR_MOD_6, 0));
     tmp.program();
@@ -57,7 +57,7 @@ inline void pb_kstep_mop_init() {
     static constexpr uint8_t AM[16] = {0, 1, 0, 2, 0, 1, 0, 4, 0, 1, 0, 2, 0, 1, 0, 5};
     TT_INSN(TT_OP_REPLAY(math::replay_buf_offset, 16, 0, 1));
     for (uint32_t i = 0; i < 16; i++) TT_INSN(TT_OP_MVMUL(p_setrwc::CLR_NONE, 0, AM[i], 0));
-    ckernel_template tmp(CT, 2, lltt::replay_insn(math::replay_buf_offset, 15), TT_OP_MVMUL(p_setrwc::CLR_NONE, 0, ADDR_MOD_5, 0));
+    ckernel_template tmp(CT, 2, TT_OP_REPLAY(math::replay_buf_offset, 15, 0, 0), TT_OP_MVMUL(p_setrwc::CLR_NONE, 0, ADDR_MOD_5, 0));
     tmp.set_last_inner_loop_instr(TT_OP_MVMUL(p_setrwc::CLR_A, 0, ADDR_MOD_3, 0));
     tmp.set_last_outer_loop_instr(TT_OP_MVMUL(p_setrwc::CLR_AB, 0, ADDR_MOD_6, 0));
     tmp.program();

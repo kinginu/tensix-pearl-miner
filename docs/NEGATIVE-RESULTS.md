@@ -41,9 +41,9 @@ Raising the clock by using fewer cores yields less throughput and less throughpu
 
 Power breakdown at the 125 W cap (Blackhole, one chip, reduced grids at a fixed clock and full grids at the cap): the dynamic power is almost entirely MVMUL issue and unpacking. The SFPU transcript and BLAKE3 together cost 2.5 % of the clock, A'/B' data movement 2.2 %, and all of them are required by the algorithm. Mechanisms that would lower the remaining power and are not available:
 
-- Idle RISC-V cores cannot be put to sleep: the Blackhole baby RISCs have no wait-for-interrupt, and polling from L1 or from a register costs the same power.
-- Tensix clock gating is already enabled by the ARC firmware.
-- No power change that is allowed and worth more than 1 % was measured.
+- Idle RISC-V cores cannot be put to sleep: the Blackhole baby RISCs have no wait-for-interrupt, and polling from L1 or from a register costs the same power. A TRISC that blocks on a read of its own PC buffer does stop its clock (about 1.1-1.6 W per spinning TRISC over 120 cores at 1350 MHz), but in this kernel only the pack thread waits for long, so that is worth at most about 0.6 % at the cap.
+- The Tensix block clock gaters are already enabled by the ARC firmware. Lowering their hysteresis from 2 to 1 cycle gains nothing measurable, and for the ThCon group it gives wrong results.
+- Two power changes outside the kernel are worth having and are optional tt-metal patches ([patches/README.md](../patches/README.md)): tt-metal's firmware turns off the Dst register-file clock gating that the hardware enables from reset (+1.8 to +1.9 % with it on), and tt-metal's UMD keeps the L2CPU clocks running (+0.4 % with them off).
 
 On Wormhole, cycle savings at the 85 W cap are almost cancelled by a lower clock (RESULTS.md section 7).
 
@@ -57,7 +57,7 @@ On Wormhole, cycle savings at the 85 W cap are almost cancelled by a lower clock
 
 ## Larger grid
 
-The P300c chip reports 12 x 10 Tensix cores, of which 11 x 10 are workers with the default (Tensix) dispatch. Ethernet dispatch could free the 12th column. Under the power cap more cores mostly mean a lower clock, so the gain is small: with the miner's `PB_DISPATCH_ETH=1` and a patched tt-metal ([patches/README.md](../patches/README.md); stock tt-metal cannot open a Blackhole chip with Ethernet dispatch), 120 workers mined 2.2-2.6 % faster than 110 on one P300c chip at the same 124 W, at 813 instead of about 866 MHz ([results/grids/blackhole.txt](../results/grids/blackhole.txt)). (On Wormhole, Ethernet dispatch is required for the R chip and is the default.)
+The P300c chip reports 12 x 10 Tensix cores, of which 11 x 10 are workers with the default (Tensix) dispatch. Ethernet dispatch could free the 12th column. Under the power cap more cores mostly mean a lower clock, so the gain is small: with the miner's `PB_DISPATCH_ETH=1` and a patched tt-metal ([patches/README.md](../patches/README.md); stock tt-metal cannot open a Blackhole chip with Ethernet dispatch), 120 workers mined 1.2 % faster than 110 at the same 124 W (mean over 4 P300c chips), at a clock about 7 % lower and close to the firmware's 800 MHz floor ([results/grids/blackhole.txt](../results/grids/blackhole.txt), [results/patches/blackhole.txt](../results/patches/blackhole.txt)). (On Wormhole, Ethernet dispatch is required for the R chip and is the default.)
 
 ## Official gateway pool mode
 

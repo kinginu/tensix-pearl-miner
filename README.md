@@ -25,6 +25,7 @@ Tenstorrent bars are per-chip averages by kernel version (each chip of a machine
 |---|---:|---:|---:|---:|
 | Blackhole chip, kernel 0.2.0 (mean of 4, one loaded at a time, offline) | 97.7 | ~264 input (124 core rail) | 0.37 (0.79 core) | 1.23 |
 | Blackhole chip, kernel 0.1.0 (same method) | 91.3 | ~264 input (124 core rail) | 0.35 (0.73 core) | 1.15 |
+| Blackhole chip, kernel 0.2.0 with the tt-metal patches, 120 workers (same method, measured later under the conditions noted below) | 103.9 | input not measured (124.5 core rail) | - (0.83 core) | 1.30 |
 | P300 board (2 ASICs), kernel 0.1.0, pool | 168-173 | 527 input (248 core rail) | 0.32-0.33 (0.69 core) | 2.11-2.18 |
 | QuietBox (4 ASICs), kernel 0.1.0, pool | 341 | 1,054 input (495 core rail) | 0.32 (0.69 core) | 4.28 |
 | Wormhole chip, kernel 0.1.0-0.2.0 (mean of 8, one loaded at a time, offline) | 28.3 | input not measured (84.7 core rail) | - (0.33 core) | 0.36 |
@@ -36,6 +37,8 @@ Tenstorrent bars are per-chip averages by kernel version (each chip of a machine
 | RTX 4070 Ti | 142-168 | 190-256 | 0.66-0.75 | 1.78-2.11 |
 | RTX 3090 | 110-125 | 200 | 0.62 | 1.38-1.57 |
 | RTX 4070 | 105-115 | 130 | 0.88 | 1.32-1.44 |
+
+The row with the tt-metal patches ([patches/README.md](patches/README.md): Ethernet dispatch, Dest clock gating, L2CPU off; optional, not in upstream tt-metal) was measured against the defaults on stock tt-metal on the same 4 chips in the same session: 100.1 TH/s for the defaults there, +3.7 % for the patches (median +3.6 %). That session ran cooler than the earlier rows: a telemetry logger on the test host had kept every idle chip powered during the earlier measurements, which depressed one-chip-loaded rates by about 1-1.7 % ([results/patches/blackhole.txt](results/patches/blackhole.txt), section 4).
 
 The Wormhole box row is an extrapolation, not a measurement: 2 x the measured two-board pool rate (109.0 TH/s with this repository's tree), range 4 x the slower board less 2 % to 4 x the faster board; the offline basis gives 2 x 110.9 = 221.9. The four-board configuration was started but could not be measured because the site's electrical circuit could not carry the load.
 
@@ -77,12 +80,14 @@ Options: `--pool-host HOST` (default `de.pearl.herominers.com`; HeroMiners also 
 
 ## Requirements
 
-- **Hardware**: Tenstorrent Blackhole or Wormhole cards (tested: Blackhole P300c, Wormhole n300). On Blackhole the worker grid is whatever tt-metal reports for the chip. Tested on a P300c: 110 workers with the default Tensix dispatch, 120 workers with Ethernet dispatch (`--dispatch-eth`), and reduced grids. Ethernet dispatch needs a patched tt-metal: stock tt-metal cannot open any Blackhole chip with Ethernet dispatch, because its core descriptor lists 14 Ethernet cores where a chip has 12 and the link budget for kernels on idle Ethernet cores is too small for the dispatch kernels; the patch and how to apply it are in [patches/README.md](patches/README.md). With it, one P300c chip mined 2.2-2.6 % faster at the same power (golden-exact). 130 and 140 workers (chips with 14 Tensix columns, with Tensix and with Ethernet dispatch) were not run. On a board other than the P300c (a P150, for example), run golden mode on one chip first and see "Other boards" in [blackhole/README.md](blackhole/README.md).
-- **tt-metal**: built from source, with `TT_METAL_HOME` pointing at it. Tested with upstream tt-metal `b0eb80aa` and `b3101d25` on Blackhole and `36e13683` on Wormhole.
+- **Hardware**: Tenstorrent Blackhole or Wormhole cards (tested: Blackhole P300c, Wormhole n300). On Blackhole the worker grid is whatever tt-metal reports for the chip. Tested on a P300c: 110 workers with the default Tensix dispatch, 120 workers with Ethernet dispatch (`--dispatch-eth`), and reduced grids. Ethernet dispatch needs a patched tt-metal: stock tt-metal cannot open any Blackhole chip with Ethernet dispatch, because its core descriptor lists 14 Ethernet cores where a chip has 12 and the link budget for kernels on idle Ethernet cores is too small for the dispatch kernels; the patch and how to apply it are in [patches/README.md](patches/README.md). With it, 120 workers mined 1.2 % faster than 110 at the same power (mean over 4 chips, golden-exact). 130 and 140 workers (chips with 14 Tensix columns, with Tensix and with Ethernet dispatch) were not run. On a board other than the P300c (a P150, for example), run golden mode on one chip first and see "Other boards" in [blackhole/README.md](blackhole/README.md).
+- **tt-metal**: built from source, with `TT_METAL_HOME` pointing at it. Tested with upstream tt-metal `b0eb80aa`, `b3101d25` and `4c605266` on Blackhole and `36e13683` on Wormhole. Optional patches for Blackhole (Ethernet dispatch, Dest clock gating, L2CPU off), not part of upstream tt-metal and never applied by this repository's scripts, are in [patches/README.md](patches/README.md); together they made a P300c chip 3.7 % faster at the same power (mean over 4 chips).
 - **Host**: x86-64 Linux with the Tenstorrent driver (tt-kmd), clang++-20, CMake, Ninja, Python 3.12, git, tmux, and a Rust toolchain from rustup (for the official Pearl binding; distribution cargo 1.75 is too old). Per chip about 1.5-1.7 CPU cores and 3 GB of RAM; a 16-thread host runs four chips. `tt-smi` for board resets after a hang.
 - **Power**: four loaded Blackhole chips draw about 1,050-1,080 W at the board inputs (up to about 1,210 W peak), plus the host; a loaded n300 board draws 2 x 85 W of chip power plus its own losses (estimated 195-215 W at its input); a box of four loaded n300 boards with its host is estimated at 1.13-1.35 kW at the wall (not measured; see [results/wormhole/n300.txt](results/wormhole/n300.txt)). Size the circuit for it, and bring several machines up one at a time.
 
 Tested on (0.2.1, Blackhole grid changes): one Blackhole P300c chip, firmware bundle 19.15.0.0, tt-metal `b0eb80aa` with one unrelated ttnn kernel fix: golden mode at 110 workers and on reduced grids, offline mining and a 15-minute pool run at 110 workers; with the tt-metal patch of [patches/](patches/), golden mode and offline mining at 120 workers ([results/grids/blackhole.txt](results/grids/blackhole.txt)). Tested on (0.2.0): Blackhole P300c, firmware bundle 19.15.0.0, tt-metal `b0eb80aa` with one unrelated ttnn kernel fix: golden mode of both kernels on one chip, offline mining with both kernels on each of the 4 chips of one box; Wormhole n300: the 0.2.0 host code in golden mode on one L chip (the 1 x 2 mesh path and pool mining were not re-run for 0.2.0). Tested on (0.1.0): Blackhole P300c, 1 to 4 chips per box on two boxes, firmware bundles 19.15.0.0 and 19.17.1.0; Wormhole n300, firmware bundle 19.16.0.0: exactness, the transcript, a single chip, and one and two boards offline and on the pool with this repository's tree (`mine.sh --dry-run`, `smoke_test.sh`, the offline bench and `pearl-miner start`/`stop`), with both chips of a board driven by one process as a 1 x 2 mesh. Four Wormhole boards mining at once have not been measured.
+
+Tested on (unreleased, tt-metal patches): the 4 chips of one QuietBox (2 x P300c), firmware bundle 19.15.0.0, upstream tt-metal `4c605266` with the three patches: golden mode of both kernels with Tensix and Ethernet dispatch and the must-fail control on each chip, offline mining with and without Dest clock gating on each chip in both orders, with and without the L2CPU patch on two chips, all three patches against the defaults on stock `b0eb80aa` on each chip, a 30-minute run at 120 workers; `b0eb80aa` with the Ethernet-dispatch and Dest clock-gating patches: golden mode on one chip ([results/patches/blackhole.txt](results/patches/blackhole.txt)).
 
 Tested on (0.2.1, Wormhole kernel): four n300 boards (8 chips), firmware bundle 19.16.0.0, tt-metal `36e13683`: golden mode on one chip with each switch and with all of them, and of the defaults on one board as a 1 x 2 mesh, with the must-fail control; offline mining with kernel 0.1.0-0.2.0 and kernel 0.2.1 on each of the 8 chips, one chip at a time; one board as a 1 x 2 mesh offline with both kernels and on a pool for 15 minutes through `pearl-miner start` and `stop`. Several boards mining at once were not run with kernel 0.2.1.
 
@@ -99,6 +104,18 @@ Mean over the 4 chips of one QuietBox; each chip measured alone (one chip loaded
 | AI clock at the power limit | 920 MHz | 885 MHz |
 | core-rail power | 124.4 W | 124.4 W |
 | energy per MAC, core rail | 1.36 pJ | 1.27 pJ |
+
+With the optional tt-metal patches ([patches/README.md](patches/README.md)), kernel 0.2.0, measured on the same 4 chips with the same method in one later session, both arms in that session ([results/patches/blackhole.txt](results/patches/blackhole.txt)):
+
+| Blackhole, per chip (mean of 4) | defaults, stock tt-metal, 110 workers | kernel 0.2.0 with the tt-metal patches, 120 workers |
+|---|---:|---:|
+| effective rate | 100.1 TH/s | **103.9 TH/s** (+3.7 %, median +3.6 %) |
+| device cycles per pass | 205.1 M | 204.7 M |
+| AI clock at the power limit | 907 MHz | 861 MHz |
+| core-rail power | 124.2 W | 124.5 W |
+| energy per MAC, core rail | 1.24 pJ | 1.20 pJ |
+
+The defaults read 100.1 TH/s here against 97.7 above because the earlier measurements ran warmer (a telemetry logger kept the idle chips powered; see the note in the results file). Dest clock gating alone: +1.8 % at 110 workers, +1.9 % at 120 (mean over 4 chips, paired); L2CPU off: +0.4 % (2 chips).
 
 | Wormhole, per chip (mean of 8 chips of four n300 boards) | kernel 0.1.0-0.2.0 | kernel 0.2.1 |
 |---|---:|---:|

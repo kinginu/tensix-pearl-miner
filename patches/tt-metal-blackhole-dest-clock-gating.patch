@@ -1,0 +1,32 @@
+From 70e1cb04aa12ff38ae280c7c02d83d0829b859a2 Mon Sep 17 00:00:00 2001
+From: kinginu <87055402+kinginu@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:27:16 +0000
+Subject: [PATCH] Blackhole: keep Dest clock gating on
+
+BRISC firmware wrote RISCV_DEBUG_REG_DEST_CG_CTRL = 0 in device_setup,
+which turns off the 24 Dst register-file clock gaters that the
+hardware enables from reset (0xFFFF_FF01). Write the reset value
+instead. The write came in with the 2024 Blackhole bring-up without a
+stated reason.
+---
+ tt_metal/hw/firmware/src/tt-1xx/brisc.cc | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tt_metal/hw/firmware/src/tt-1xx/brisc.cc b/tt_metal/hw/firmware/src/tt-1xx/brisc.cc
+index 5d42290fa26..b91e9c49e81 100644
+--- a/tt_metal/hw/firmware/src/tt-1xx/brisc.cc
++++ b/tt_metal/hw/firmware/src/tt-1xx/brisc.cc
+@@ -218,8 +218,8 @@ void device_setup() {
+     // enable_power_management();
+ 
+ #ifdef ARCH_BLACKHOLE
+-    // Disable DEST CG
+-    *((volatile uint32_t*)RISCV_DEBUG_REG_DEST_CG_CTRL) = 0;
++    // Dest clock gating on: all 24 gaters enabled, hysteresis 1 (the hardware reset value)
++    *((volatile uint32_t*)RISCV_DEBUG_REG_DEST_CG_CTRL) = 0xFFFFFF01;
+ #endif
+ 
+     WRITE_REG(RISCV_TDMA_REG_CLK_GATE_EN, 0x3f);  // Enable clock gating
+-- 
+2.43.0
+

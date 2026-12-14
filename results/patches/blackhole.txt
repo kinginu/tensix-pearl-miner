@@ -1,0 +1,120 @@
+Blackhole tt-metal patches (patches/README.md): Dest clock gating, L2CPU out of the busy power flags, all three
+patches together against the defaults on stock tt-metal, Ethernet dispatch on 4 chips, and power levers that were not
+adopted. 2026-12-14 (UTC).
+
+One QuietBox (2 x P300c, 4 Blackhole chips), firmware bundle 19.15.0.0, firmware limit 125 W per ASIC (core rail).
+Kernel 0.2.0 (the defaults) throughout. Each run is the reference metric (docs/RESULTS.md section 8): one chip loaded,
+the other three idle with the devices closed, offline mining (miner/bench/kernel_ab.sh: m 16384, 32 panels, a new
+synthetic job every 190 s, every share through the official verifier, completeness check every 100th nonce),
+8 minutes per arm, the first 120 s discarded; evaluated with miner/bench/py/kernel_ab_summary.py. Arms are paired on
+the same chip and run in both orders. Temperature rule: a pair whose two arms differ by more than 1.5 C in mean ASIC
+temperature is dropped.
+tt-metal: upstream 4c605266 with the Ethernet-dispatch patch (and the UMD patch where stated). With and without
+Dest gating differ only in the firmware source the run uses (precompiled firmware off, one JIT cache per arm).
+
+1. Dest clock gating (tt-metal-blackhole-dest-clock-gating.patch)
+
+Golden mode with the patch, every chip: kernel 0.2.0 at m 256 and m 128, kernel 0.1.0, 120 workers (Ethernet
+dispatch), PB_T1H=2: 3 / 3 nonces ok each; the PB_BMASK=-2 control fails 0 / 3 as it must. Also exact on chip 0:
+PB_W6=0, PB_FOLD=0 PB_DEFER=0 PB_HO=0, m 1024 / 8 panels, 3 panels, --pace 0. On b0eb80aa (the revision the patch is
+made against): kernel 0.2.0, 0.1.0, 120 workers exact, control fails (chip 0).
+
+T MAC/s per arm (ASIC C), pair 1 and pair 2:
+
+workers  chip  pair  gating off       gating on        gain     used
+110      0     1     94.00 (64.3)     95.42 (64.4)     +1.51 %  yes
+110      0     2     94.07 (64.0)     95.42 (64.4)     +1.44 %  yes
+110      1     1     101.90 (60.5)    103.61 (61.1)    +1.68 %  yes
+110      1     2     100.41 (64.3)    103.52 (61.4)    +3.10 %  dropped (2.9 C apart)
+110      2     1     97.53 (55.2)     99.22 (55.9)     +1.73 %  yes
+110      2     2     97.24 (56.0)     99.20 (56.0)     +2.02 %  yes
+110      3     1     96.73 (58.4)     98.78 (58.4)     +2.12 %  yes
+110      3     2     96.81 (58.4)     98.78 (58.4)     +2.03 %  yes
+120      0     1     96.80 (61.8)     99.33 (59.5)     +2.61 %  dropped (2.3 C apart)
+120      0     2     96.63 (63.1)     98.05 (63.3)     +1.47 %  yes
+120      1     1     101.00 (65.1)    103.08 (65.1)    +2.06 %  yes
+120      1     2     101.06 (64.9)    102.92 (65.3)    +1.84 %  yes
+120      2     1     97.97 (56.1)     100.09 (56.2)    +2.16 %  yes
+120      2     2     97.95 (56.0)     100.09 (56.0)    +2.18 %  yes
+120      3     1     97.87 (58.1)     99.64 (58.2)     +1.81 %  yes
+120      3     2     97.92 (58.0)     99.75 (58.0)     +1.87 %  yes
+
+Per chip, mean of its used pairs; then over the 4 chips (fewer than 5 chips: mean and median):
+110 workers: chip 0 +1.47 %, chip 1 +1.68 %, chip 2 +1.88 %, chip 3 +2.08 %; mean +1.78 %, median +1.78 %.
+120 workers: chip 0 +1.47 %, chip 1 +1.95 %, chip 2 +2.17 %, chip 3 +1.84 %; mean +1.86 %, median +1.89 %.
+Device cycles per pass equal in every pair (204.6-204.7 M); core power equal (124.1-124.6 W); the gain is the clock
+(+13 to +17 MHz). Correctness: every share verified (device hash equal to the reference model), every control
+rejected, every completeness check equal, in every run.
+
+Fixed-clock check without the miner: a tt-metal matmul loop (every core repeats 200,000 tile matmuls of two bf16
+tiles into Dst, HiFi2), 11 x 3 cores at 1350 MHz, 60 s per arm, both orders, chip 0: 111.7 -> 110.3 W with fp32 Dst,
+103.0 -> 101.8 W with bf16 Dst; time per launch 5.200 ms in both; outputs of all cores byte-identical.
+30 minutes with gating at 120 workers (chip 0): 7,121 passes, the slowest 1.0007 x the median; 587 / 587 shares
+verified, 72 / 72 completeness checks equal.
+
+2. L2CPU out of the busy power flags (tt-umd-blackhole-no-l2cpu-busy-flag.patch)
+
+Both arms Dest gating and 120 workers (Ethernet dispatch); they differ only in the UMD library. Firmware telemetry
+during an idle open: L2CPU clocks 0 MHz with the patch, 800 MHz without. Golden mode with the patch exact, control
+fails. Core power at 1350 MHz with the chip open and idle (180 s): 32.93 -> 32.12 W (chip 0), 31.87 -> 31.03 W (chip 1).
+
+chip  order               stock UMD        UMD with the patch   gain
+0     stock first         101.91 (50.6)    102.27 (50.6)        +0.35 %
+1     patch first         107.81 (51.6)    108.34 (51.6)        +0.49 %
+
+Shares 726 / 726 verified, completeness 83 / 83 equal.
+
+3. All three patches against the defaults on stock tt-metal (4 chips)
+
+default: release 0.2.1 of this repository on tt-metal b0eb80aa, no patch in use (Tensix dispatch, 110 workers).
+patched: this repository on tt-metal 4c605266 with all three patches, 120 workers, Ethernet dispatch.
+Order alternated: chips 0 and 2 default first, chips 1 and 3 patched first.
+
+chip  default T MAC/s  aiclk  ASIC C   patched T MAC/s  aiclk  ASIC C   gain
+0     97.66            885    51.2     102.06           846    51.5     +4.50 %
+1     104.32           945    52.0     108.19           897    52.2     +3.71 %
+2     99.42            902    50.1     102.79           853    50.3     +3.39 %
+3     99.05            898    51.3     102.40           849    51.7     +3.38 %
+
+Mean (median): default 100.11 (99.24) T MAC/s, patched 103.86 (102.59) T MAC/s; paired gain +3.74 % (median +3.55 %,
+range +3.38 to +4.50 %). Cycles per pass 205.1 M (default) and 204.7 M (patched); core power 124.2 and 124.5 W.
+Shares 1,348 / 1,348 verified, completeness 169 / 169 equal. Voltage and clock limits were not changed.
+
+4. Measurement conditions
+
+Results published before this file (results/kernel-versions/, results/grids/) and section 1 above were taken while a
+telemetry logger on the test host held every chip open in a way that the driver treats as a request for every power
+flag (L2CPU, Tensix and GDDR PHY on). That kept the three idle chips of the box powered (about 26-28 W core power
+each instead of 13-15 W), warmed the loaded chip's die by 4-6 C through the shared cooling, and depressed the
+one-chip-loaded reference metric by about 1-1.7 % (same chip, both orders: +1.05 % and +1.74 % with the logger
+changed, 4.4 and 5.7 C cooler). Relative gains measured as pairs on the same chip under the same conditions (sections
+1 and 2, and the earlier kernel-version gains) are not affected. The reference values in section 3 and the L2CPU
+pairs in section 2 were taken without that effect. In whole-box mining every chip is open and requests the busy power
+state itself, so the logger's flags do not change those rates.
+
+5. Ethernet dispatch against Tensix dispatch on 4 chips (tt-metal-blackhole-eth-dispatch.patch)
+
+Upstream 4c605266 with the Ethernet-dispatch patch, no other patch; taken with the logger of section 4 (pairs are
+unaffected). Order alternated: chips 0 and 2 Tensix first.
+
+chip  Tensix, 110 workers   Ethernet, 120 workers   gain
+0     95.87 (867 MHz)       97.75 (811 MHz)         +1.96 %
+1     101.39 (916 MHz)      102.30 (849 MHz)        +0.90 %
+2     95.99 (868 MHz)       96.82 (804 MHz)         +0.86 %
+3     95.71 (866 MHz)       96.60 (802 MHz)         +0.91 %
+
+Mean +1.17 % (median +0.92 %); cycles per pass equal (204.7 M), core power equal (124.2-124.6 W). With 120 workers
+chips 2 and 3 spent 64 % and 90 % of the telemetry samples (5 Hz) at or below 805 MHz: the firmware's clock floor is
+800 MHz, and below it the firmware does not throttle (the P300c table has no kernel throttling at the floor), so
+power at the floor stays at about 125 W and the extra cores only partly turn into rate.
+
+6. Other power levers measured (not adopted)
+
+TRISC clock gating by parking: a test program on the full 12 x 10 grid at 1350 MHz (not capped), BRISC and NCRISC
+spinning, each TRISC either spinning or blocked on a read of its own PC buffer: core power 37.6 W with none parked,
+36.5 W with TRISC1 parked, 34.3 W with TRISC0 and TRISC2, 32.0 W with all three (two rounds each). In the miner TRISC1
+never waits and TRISC0 waits about 2 % of the time, so only the pack thread could be parked: at most about 0.6 % at
+the cap.
+Clock-gater hysteresis (the ARC firmware sets 2 cycles for every group): 1 cycle for every group except the
+instruction frontend gave wrong results (28,160 of 42,240 tiles wrong per nonce, no hang); bisected to the ThCon group alone.
+1 cycle for every group except ThCon and the frontend was exact and 0.1 % slower at the cap (within noise).
