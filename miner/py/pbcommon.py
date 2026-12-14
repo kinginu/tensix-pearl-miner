@@ -43,7 +43,9 @@ NONCE_LEN += len(NONCE_SALT)
 _NC = os.environ.get("PEARL_NCORES", "")
 NCORES_EXPECTED = int(_NC) if _NC not in ("", "0") and os.environ.get("PEARL_NCORES_SRC") != "env" else None
 # Per-architecture device settings: chunks per A' transfer (Wormhole: 8, from its configuration sweep)
-DEV_DEFAULTS = {"blackhole": dict(G=4), "wormhole": dict(G=8)}[ARCH]
+# (Wormhole with PB_W6: 4; at 8 the A' ring does not fit L1 next to three B' panel slots)
+_WH_W6 = os.environ.get("PB_W6", "0") not in ("", "0")
+DEV_DEFAULTS = {"blackhole": dict(G=4), "wormhole": dict(G=4 if _WH_W6 else 8)}[ARCH]
 # Default rate that sets the offline share bound: per core on Blackhole (the burst rate of the 11 x 10 grid at 1350 MHz
 # divided by its cores), a fixed total on Wormhole
 NOMINAL_TMACS_CORE = {"blackhole": 137.4 / 110, "wormhole": None}[ARCH]

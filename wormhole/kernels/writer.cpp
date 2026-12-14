@@ -9,6 +9,7 @@
 #include <cstdint>
 #include "api/dataflow/dataflow_api.h"
 #include "../../common/hashing.h"
+#include "w6.h"
 #ifdef PB_NOHASH   // diagnostics only: state pages are consumed but not hashed
 #define PB_HASH_FACE(...) do {} while (0)
 #else
@@ -30,7 +31,8 @@ void kernel_main() {
     constexpr auto p_args = TensorAccessorArgs<h_args.next_compile_time_args_offset()>();
     constexpr auto a_args = TensorAccessorArgs<p_args.next_compile_time_args_offset()>();
     constexpr auto q_args = TensorAccessorArgs<a_args.next_compile_time_args_offset()>();
-    constexpr uint32_t NCH = Kt / KB, CH = 2 * KB, CHT = G * CH, TOTAL = P * nRB * NCH / G, PANEL = Kt * CT;
+    constexpr uint32_t NFREE = PB_W6 ? 3 : 2;   // panel slots free at pass start (loaded unpaced)
+    constexpr uint32_t NCH = Kt / KB, CH = (PB_W6 ? 1 : 2) * KB, CHT = G * CH, TOTAL = P * nRB * NCH / G, PANEL = Kt * CT;
     constexpr uint32_t PB = KGT * CT * BB, NPG = Kt / KGT, HP = (4 * (1 + HIT_WORDS * MAXHITS) + 63) / 64 * 64;
     constexpr uint32_t PTRID = 12, FTRID0 = 1;   // panel reads use one transaction id, A fetches 1 .. 8
     static_assert(Kt % KGT == 0 && PB % 64 == 0, "panel pages are whole 64-byte multiples");
@@ -69,12 +71,21 @@ void kernel_main() {
         invalidate_l1_cache();
         const uint32_t rq = *fetch_req;
         for (; fetched < rq; fetched++) {
+#if PB_W6
+            const uint32_t slot = a_ring + (fetched % D) * CHT * AB, ci = fetched * G, kt = (ci % NCH) * KB;
+            noc_async_read_set_trid(FTRID0 + fetched % 8);
+            {   // one tile row per step
+                const uint64_t src = aacc.get_noc_addr(((2 * rb0 + ci / NCH) % (2 * nRB)) * RPS + kt / APT, (kt % APT) * AB);
+                for (uint32_t j = 0; j < G; j++) noc_async_read(src + j * KB * AB, slot + j * CH * AB, KB * AB);
+            }
+#else
             const uint32_t slot = a_ring + (fetched % D) * CHT * AB, ci = fetched * G, rb = (rb0 + ci / NCH) % nRB, kt = (ci % NCH) * KB;
             noc_async_read_set_trid(FTRID0 + fetched % 8);
             for (uint32_t r = 0; r < 2; r++) {
                 const uint64_t src = aacc.get_noc_addr((2 * rb + r) * RPS + kt / APT, (kt % APT) * AB);
                 for (uint32_t j = 0; j < G; j++) noc_async_read(src + j * KB * AB, slot + (j * CH + r * KB) * AB, KB * AB);
             }
+#endif
         }
         while (completed < fetched && ncrisc_noc_read_with_transaction_id_flushed(noc_index, FTRID0 + completed % 8)) *fetch_done = ++completed;
     };
@@ -83,7 +94,7 @@ void kernel_main() {
 #ifndef PB_BSTG
 #define PB_BSTG 0   // dev.cpp PB_BSTG=1
 #endif
-    static_assert(!PB_BSTG || nRB >= 2, "the panel pacing needs two block rows");
+    static_assert(!(PB_BSTG || PB_W6) || nRB >= 2, "the panel pacing needs two block rows");
     [[maybe_unused]] const uint32_t bstg = PB_BSTG ? ((core_idx * 3) % 32) * PACE / 32 : 0u;
     uint32_t issued = 0, pushed = 0, t_issue = 0, inflight_cycles = 0, t_lastpush = 0, tb = 0, q = 0, pg0 = 0, l1p = 0, pgc = 0;
     bool loading = false, page_inflight = false;
@@ -99,7 +110,7 @@ void kernel_main() {
                 loading = false;
             }
         }
-        if (!loading && issued < P && cb_pages_reservable_at_back(cb_b, PANEL)) {
+        if (!loading && issued < w6::NLOAD(P) && cb_pages_reservable_at_back(cb_b, PANEL)) {
             cb_reserve_back(cb_b, PANEL);
             l1p = get_write_ptr(cb_b);
             t_issue = *clk;
@@ -107,7 +118,13 @@ void kernel_main() {
             issued++;
         }
         bool due;
-#if PB_BSTG
+#if PB_W6
+        {   // W6: load issued - 1 runs during segment issued - 3, the first three unpaced; capped as below
+            const uint32_t t = PACE * q + bstg, cap = 2 * nRB - 4;
+            const int32_t d = (int16_t)(uint16_t)(pgc - 2 * nRB * (issued - 3));
+            due = issued <= NFREE || d >= (int32_t)(t < cap ? t : cap);
+        }
+#elif PB_BSTG
         // BSTG: per-core stagger of the paced page loads, on the absolute schedule capped two block rows before the end
         // of the panel being computed (the Blackhole writer's PB_BSTG path)
         {
@@ -119,9 +136,9 @@ void kernel_main() {
         due = issued <= 2 || pgc >= pg0 + PACE * q;
 #endif
         if (loading && q < NPG && due) {
-            if (!NOREL || issued <= 2) {
+            if (!NOREL || issued <= NFREE) {
                 noc_async_read_set_trid(PTRID);
-                noc_async_read(bacc.get_noc_addr((issued - 1) * NCORES * NPG + core_idx * NPG + q), l1p + q * PB, PB);
+                noc_async_read(bacc.get_noc_addr(w6::load<P>(issued - 1) * NCORES * NPG + core_idx * NPG + q), l1p + q * PB, PB);
             }
             q++;
             page_inflight = true;
@@ -129,15 +146,20 @@ void kernel_main() {
     };
     uint32_t tfirst = 0, tlast = 0, busy = 0;
     for (uint32_t pg = 0; pg < 2 * nRB * P; pg++) {
-        const uint32_t rb = (rb0 + pg / 2) % nRB, r = pg % 2, col0 = ((pbase + pg / (2 * nRB)) * NCORES + core_idx) * CT;
+#if PB_W6
+        const uint32_t mt = w6::row<nRB>(pg, rb0), col0 = ((pbase + w6::panel<P, nRB>(pg)) * NCORES + core_idx) * CT;
+        const bool verify = VSTRIDE && (mt / 2) % (VSTRIDE ? VSTRIDE : 1) == 0;
+#else
+        const uint32_t rb = (rb0 + pg / 2) % nRB, r = pg % 2, col0 = ((pbase + pg / (2 * nRB)) * NCORES + core_idx) * CT, mt = 2 * rb + r;
+        const bool verify = VSTRIDE && rb % (VSTRIDE ? VSTRIDE : 1) == 0;
+#endif
         while (!cb_pages_available_at_front(cb_j, 1)) { pump(); panel(); }
         cb_wait_front(cb_j, 1);
         tlast = *clk;
         if (tfirst == 0) tfirst = tlast;
-        const bool verify = VSTRIDE && rb % (VSTRIDE ? VSTRIDE : 1) == 0;
         const uint32_t l1 = get_read_ptr(cb_j);
         for (uint32_t c = 0; c < CT; c++) {
-            for (uint32_t f = 0; f < nfaces; f++) PB_HASH_FACE(h, l1, 2 * rb + r, col0, c, f, verify, jacc);
+            for (uint32_t f = 0; f < nfaces; f++) PB_HASH_FACE(h, l1, mt, col0, c, f, verify, jacc);
             pump();
             panel();
         }
