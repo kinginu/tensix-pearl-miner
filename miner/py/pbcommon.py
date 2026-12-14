@@ -42,11 +42,28 @@ NONCE_LEN += len(NONCE_SALT)
 # its own value with PEARL_NCORES_SRC=env) is an expectation that must match it (check_ncores).
 _NC = os.environ.get("PEARL_NCORES", "")
 NCORES_EXPECTED = int(_NC) if _NC not in ("", "0") and os.environ.get("PEARL_NCORES_SRC") != "env" else None
-# Per-architecture device settings: chunks per A' transfer (Wormhole: 8, from its configuration sweep)
-# (Wormhole with PB_W6, on by default unless PB_KERNEL selects a release kernel: 4; at 8 the A' ring does not fit L1
-# next to three B' panel slots)
-_WH_W6 = os.environ.get("PB_W6", "0" if os.environ.get("PB_KERNEL") else "1") not in ("", "0")
-DEV_DEFAULTS = {"blackhole": dict(G=4), "wormhole": dict(G=4 if _WH_W6 else 8)}[ARCH]
+# Chunks per A' transfer: Blackhole 4; Wormhole 8 (its configuration sweep), 4 when PB_W6 is in effect (L1)
+DEV_DEFAULTS = {"blackhole": dict(G=4), "wormhole": dict(G=8)}[ARCH]
+
+
+def wh_w6_expected(panels: int, env=os.environ) -> bool:
+    """Whether wormhole/dev.cpp will run PB_W6, decided from the same inputs and with the same value rules."""
+    v, k = env.get("PB_W6"), env.get("PB_KERNEL")
+    if v is not None and v not in ("0", "1"):
+        raise ValueError(f"PB_W6='{v}' must be 0 or 1")
+    if v is not None:
+        return v == "1"
+    if k:
+        return False
+    shares = [int(x) for x in env["PB_PSPLIT"].split(",")] if env.get("PEARL_MESH") and env.get("PB_PSPLIT") else [panels]
+    return all(x % 2 == 0 for x in shares)
+
+
+def default_g(panels: int, env=os.environ) -> int:
+    """A' transfer size for this run when --g is not given."""
+    if ARCH == "wormhole" and wh_w6_expected(panels, env):
+        return 4
+    return DEV_DEFAULTS["G"]
 # Default rate that sets the offline share bound: per core on Blackhole (the burst rate of the 11 x 10 grid at 1350 MHz
 # divided by its cores), a fixed total on Wormhole
 NOMINAL_TMACS_CORE = {"blackhole": 137.4 / 110, "wormhole": None}[ARCH]
@@ -104,6 +121,7 @@ PB_OPEN_ERRORS = {
     -9: "tt-metal refused to open the device (see the message above; Ethernet dispatch on Blackhole needs the tt-metal patch in patches/README.md)",
     -10: "PB_GRID_NX / PB_GRID_NY must be positive integers",
     -11: "PB_PSPLIT panels do not add up to chips x panels",
+    -12: "the circular buffers do not fit L1 (PB_W6 needs --g 4 on Wormhole)",
 }
 
 

@@ -436,6 +436,7 @@ def main():
     pace = min(64, (args.m // 64) * 2 // (128 // pc.KGT))
     cfg = dict(m=args.m, P=args.panels, D=6, PF=2, G=4, APT=pc.APT, RPS=pc.RPS, KGT=pc.KGT, MAXHITS=128, VSTRIDE=0, NOREL=0, LBH=3, PACE=pace)
     cfg.update(pc.DEV_DEFAULTS)
+    cfg["G"], cfg["G_auto"] = core.default_g(args.panels), True
     t0 = time.time()
     if args.double_b:
         assert args.share_b, "--double-b needs the shared B' (bshare)"

@@ -67,11 +67,11 @@ def test_supervisor_help_runs():
 
 
 @pytest.mark.parametrize("arch,g,kernel", [("blackhole", 4, None), ("wormhole", 4, None), ("wormhole", 8, "0.2.0")])
-def test_architecture_selection(arch, g, kernel):
+def test_architecture_selection(arch, g, kernel):   # g: the A' transfer size for 32 panels, one chip
     """PEARL_ARCH picks the device directory and the device defaults (fresh interpreter per arch); the core count is
     not assumed (it comes from the opened device)."""
     code = ("import pbcommon as p, os; "
-            "print(p.ARCH, p.NCORES_EXPECTED, p.DEV_DEFAULTS['G'], os.path.relpath(p.KERNEL_DIR, p.ROOT), os.path.relpath(p.DEFAULT_LIB, p.ROOT))")
+            "print(p.ARCH, p.NCORES_EXPECTED, p.default_g(32), os.path.relpath(p.KERNEL_DIR, p.ROOT), os.path.relpath(p.DEFAULT_LIB, p.ROOT))")
     env = dict(os.environ, PEARL_ARCH=arch)
     env.pop("PEARL_NCORES", None)
     env.pop("PB_DISPATCH_ETH", None)
@@ -137,6 +137,27 @@ def test_wormhole_unit_is_a_board(tmp_path, card, want):
     r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout == want
+
+
+@pytest.mark.parametrize("env,panels,want", [
+    ({}, 32, 4),                                              # default: W6 on, A' transfers of 4 chunks
+    ({"PB_W6": "0"}, 32, 8),                                  # W6 off on purpose: the release size
+    ({"PB_KERNEL": "0.2.0"}, 32, 8),                          # release kernel
+    ({}, 3, 8),                                               # odd panel count: W6 off by default
+    ({"PEARL_MESH": "1x2", "PB_PSPLIT": "31,33"}, 32, 8),     # odd share in a mesh: W6 off by default
+    ({"PEARL_MESH": "1x2", "PB_PSPLIT": "30,34"}, 32, 4),
+    ({"PB_W6": "no"}, 32, "error"),                           # the library refuses it too
+    ({"PB_W6": "00"}, 32, "error"),
+])
+def test_wormhole_transfer_size_follows_w6(env, panels, want):
+    code = f"import pbcommon as p\ntry:\n    print(p.default_g({panels}))\nexcept ValueError:\n    print('error')"
+    e = dict(os.environ, PEARL_ARCH="wormhole", **env)
+    for v in ("PB_W6", "PB_KERNEL", "PEARL_MESH", "PB_PSPLIT"):
+        if v not in env:
+            e.pop(v, None)
+    r = subprocess.run([sys.executable, "-c", code], cwd=PY, env=e, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == str(want)
 
 
 @pytest.mark.parametrize("split,extra,warned", [

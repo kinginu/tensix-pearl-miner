@@ -103,6 +103,10 @@ class Device:
             L.pb_switches.argtypes = [ctypes.c_char_p, U32]
             L.pb_switches(buf, 256)
             self.switches = buf.value.decode()
+        # Wormhole: the A' transfer size picked for this run must match the library's PB_W6 decision
+        if pc.ARCH == "wormhole" and cfg.get("G_auto") and ("PB_W6=1" in self.switches.split()) != (cfg["G"] == 4):
+            L.pb_close()
+            config_exit(f"device opened and closed again: switches {self.switches} do not match A' transfers of {cfg['G']} chunks")
         # PB_ONERECT=1 requested but the self-check chose one rectangle per run (blackhole/dev.cpp): the reason, else ""
         self.onerect_fallback = self.layout.split("merged rectangle not used: ", 1)[1].rstrip(")") if "merged rectangle not used: " in self.layout else ""
         if self.onerect_fallback:
@@ -241,6 +245,13 @@ def log_event(msg: str):
     if EVENTS:
         with open(EVENTS, "a") as f:
             f.write(line + "\n")
+
+
+def default_g(panels: int) -> int:
+    try:
+        return pc.default_g(panels)
+    except ValueError as e:
+        config_exit(str(e))
 
 
 def config_exit(why: str):
@@ -531,7 +542,7 @@ def main():
     ap.add_argument("--passes", type=int, default=10)
     ap.add_argument("--seconds", type=float, default=0, help="timing: run for this long instead of --passes")
     ap.add_argument("--ring", type=int, default=6, help="A' ring depth in transfers")
-    ap.add_argument("--g", type=int, default=pc.DEV_DEFAULTS["G"], help="chunks per A' transfer")
+    ap.add_argument("--g", type=int, default=None, help="chunks per A' transfer (default: the architecture's, 4 with PB_W6 on Wormhole)")
     ap.add_argument("--pf", type=int, default=2, help="A' transfers the row leader fetches ahead (pf + 1 < ring)")
     ap.add_argument("--lbh", type=int, default=3, help="row leaders: the NCRISC hashes faces 0 .. lbh - 1, the BRISC the rest")
     ap.add_argument("--nonce0", type=int, default=1000)
@@ -563,7 +574,7 @@ def main():
         return 0 if not any(r) else 1
     if args.pace < 0:
         args.pace = min(64, (args.m // 64) * 2 // (128 // pc.KGT))
-    cfg = dict(m=args.m, P=args.panels, D=args.ring, PF=args.pf, G=args.g, APT=pc.APT, RPS=pc.RPS, KGT=pc.KGT, MAXHITS=args.maxhits,
+    cfg = dict(m=args.m, P=args.panels, D=args.ring, PF=args.pf, G=args.g if args.g is not None else default_g(args.panels), G_auto=args.g is None, APT=pc.APT, RPS=pc.RPS, KGT=pc.KGT, MAXHITS=args.maxhits,
                VSTRIDE=args.vstride, NOREL=int(args.norel), LBH=args.lbh, PACE=args.pace)
     if args.mode == "golden":
         cfg["VSTRIDE"] = 1

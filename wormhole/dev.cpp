@@ -23,6 +23,7 @@
 #include <tt-metalium/mesh_event.hpp>
 #include <tt-metalium/tensor_accessor_args.hpp>
 #include <tt-metalium/bfloat8.hpp>
+#include <tt-metalium/allocator.hpp>
 
 using namespace tt;
 using namespace tt::tt_metal;
@@ -66,6 +67,25 @@ bool grid_env_ok() {
     return true;
 }
 
+// Kernel switches (wormhole/README.md): unset, the Wormhole default; with PB_KERNEL set, the release kernel (all 0).
+// Values other than the listed ones are refused, so the Python side (pbcommon.wh_w6_expected) reads them the same way.
+struct WhSwitches {
+    uint32_t fold, ho, defer, bstg, w6;
+};
+WhSwitches g_wsw{};
+
+bool wsw_env(const char* name, uint32_t def, std::initializer_list<uint32_t> ok, uint32_t& out) {
+    const char* e = std::getenv(name);
+    if (!e) {
+        out = std::getenv("PB_KERNEL") ? 0u : def;
+        return true;
+    }
+    for (uint32_t v : ok)
+        if (std::to_string(v) == e) { out = v; return true; }
+    fprintf(stderr, "pb_open: %s='%s' is not one of the accepted values\n", name, e);
+    return false;
+}
+
 }  // namespace
 
 extern "C" {
@@ -90,19 +110,6 @@ int pb_selftest_bfp8(uint32_t seed) {
 }
 
 // cfg: m, P, D, PF, G, APT, RPS, KGT, MAXHITS, VSTRIDE, NOREL, LBH, PACE; info out: ncores, NX, NY, n, mhz*1000, dram MB
-// Kernel switches (environment, see wormhole/README.md). An unset switch takes the Wormhole default (all on);
-// PB_KERNEL=0.1.0 or 0.2.0 makes every default 0, the kernel of those releases.
-struct WhSwitches {
-    uint32_t fold, ho, defer, bstg, w6;
-};
-WhSwitches g_wsw{};
-
-uint32_t wsw_env(const char* name, uint32_t def) {
-    if (const char* e = std::getenv(name)) return (uint32_t)atoi(e);
-    const char* k = std::getenv("PB_KERNEL");
-    return k ? 0u : def;
-}
-
 int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     S = new State();
     Cfg& c = S->c;
@@ -114,12 +121,10 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         return -5;
     }
     WhSwitches& w = g_wsw;
-    w.fold = wsw_env("PB_FOLD", 3); w.ho = wsw_env("PB_HO", 1) ? 1 : 0; w.defer = wsw_env("PB_DEFER", 1) ? 1 : 0;
-    w.bstg = wsw_env("PB_BSTG", 1) ? 1 : 0;
-    if (w.fold != 0 && w.fold != 3) {
-        fprintf(stderr, "pb_open: PB_FOLD on Wormhole takes 0 or 3\n");
+    uint32_t w6req = 0;
+    if (!wsw_env("PB_FOLD", 3, {0, 3}, w.fold) || !wsw_env("PB_HO", 1, {0, 1}, w.ho) || !wsw_env("PB_DEFER", 1, {0, 1}, w.defer) ||
+        !wsw_env("PB_BSTG", 1, {0, 1}, w.bstg) || !wsw_env("PB_W6", 1, {0, 1}, w6req))
         return -5;
-    }
     if (c.m % 64 || c.PF + 1 >= c.D || (c.Kt / KB) % c.G || c.APT % (4 * c.G) || c.Kt % c.APT || c.Kt % c.KGT) return -2;
     if (!grid_env_ok()) return -10;
     int dev_id = 0;
@@ -160,7 +165,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     // PB_W6 needs an even panel count on every chip: unset, it is on only then; set to 1 otherwise, pb_open refuses
     bool even = true;
     for (uint32_t i = 0; i < nchips; i++) even = even && S->pc[i] % 2 == 0;
-    w.w6 = wsw_env("PB_W6", even ? 1 : 0) ? 1 : 0;
+    w.w6 = std::getenv("PB_W6") ? w6req : (even ? w6req : 0u);
     if (!even && !std::getenv("PB_W6") && !std::getenv("PB_KERNEL"))
         fprintf(stderr, "pb_open: warning: an odd panel count on a chip (PB_PSPLIT) turns the 1 x 6 block (PB_W6) off; use even shares\n");
     if (w.w6 && !even) {
@@ -180,7 +185,10 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     std::vector<uint32_t> vx(NX); for (uint32_t x = 0; x < NX; x++) vx[x] = mesh->worker_core_from_logical_core(CoreCoord{x, 0}).x;
     std::vector<std::pair<uint32_t, uint32_t>> runs; for (uint32_t x = 0; x < NX; x++) { if (runs.empty() || vx[x] != runs.back().second + 1) runs.push_back({vx[x], vx[x]}); else runs.back().second = vx[x]; }
     std::vector<uint32_t> vy(NY); for (uint32_t y = 0; y < NY; y++) vy[y] = mesh->worker_core_from_logical_core(CoreCoord{0, y}).y;
-    if (runs.size() > 2 || vx[0] != runs[0].first) return -4;
+    if (runs.size() > 2 || vx[0] != runs[0].first) {
+        S->mesh->close();
+        return -4;
+    }
     auto row_rects = [&](uint32_t y, uint32_t (&rect)[3][5]) {
         for (auto& r : rect) for (auto& v : r) v = 0;
         if (runs[0].second > runs[0].first) { rect[0][0] = runs[0].first + 1; rect[0][1] = vy[y]; rect[0][2] = runs[0].second; rect[0][3] = vy[y]; rect[0][4] = runs[0].second - runs[0].first; }
@@ -203,6 +211,17 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     S->J = c.VSTRIDE ? mk(512, (uint64_t)Mt * Nt * 512) : mk(512, 512);
     const uint32_t cb_a = 0, cb_b = 1, cb_j = 16, cb_j2 = 17, cb_prof = 18, cb_prof2 = 19;
     const uint32_t PROFB = 4 * (16 + 128 + 16) + HP;
+    {   // circular buffers against L1, checked here rather than at the first enqueue
+        const uint64_t cbs = (uint64_t)(w.w6 ? 3 : 2) * c.Kt * c.CT * BB + (uint64_t)c.D * c.G * (w.w6 ? 1 : 2) * KB * AB + 2 * 2 * 4096 + 2 * PROFB;
+        IDevice* d0 = mesh->get_devices()[0];
+        const uint64_t base = d0->allocator()->get_base_allocator_addr(HalMemType::L1), l1 = d0->l1_size_per_core();
+        if (base + cbs > l1) {
+            fprintf(stderr, "pb_open: circular buffers of %llu B from %llu end beyond L1 (%llu B)%s\n", (unsigned long long)cbs,
+                    (unsigned long long)base, (unsigned long long)l1, w.w6 ? "; PB_W6 needs A' transfers of at most 4 chunks (--g 4)" : "");
+            S->mesh->close();
+            return -12;
+        }
+    }
     for (int s = 0; s < 2; s++) {
       S->wl[s].emplace();
       for (uint32_t chip = 0; chip < nchips; chip++) {
