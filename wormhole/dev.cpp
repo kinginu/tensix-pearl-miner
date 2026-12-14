@@ -67,7 +67,7 @@ bool grid_env_ok() {
     return true;
 }
 
-// Kernel switches (wormhole/README.md): unset, the Wormhole default; with PB_KERNEL set, the release kernel (all 0).
+// Kernel switches (wormhole/README.md): unset, the Wormhole default; with PB_KERNEL set, the kernel before the port (all 0).
 // Values other than the listed ones are refused, so the Python side (pbcommon.wh_w6_expected) reads them the same way.
 struct WhSwitches {
     uint32_t fold, ho, defer, bstg, w6;
@@ -167,7 +167,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     for (uint32_t i = 0; i < nchips; i++) even = even && S->pc[i] % 2 == 0;
     w.w6 = std::getenv("PB_W6") ? w6req : (even ? w6req : 0u);
     if (!even && !std::getenv("PB_W6") && !std::getenv("PB_KERNEL"))
-        fprintf(stderr, "pb_open: warning: an odd panel count on a chip (PB_PSPLIT) turns the 1 x 6 block (PB_W6) off; use even shares\n");
+        fprintf(stderr, "pb_open: warning: an odd panel count on a chip turns the 1 x 6 block (PB_W6) off; use an even --panels and even PEARL_PSPLIT shares\n");
     if (w.w6 && !even) {
         fprintf(stderr, "pb_open: PB_W6=1 needs an even panel count on every chip of the mesh (PB_PSPLIT)\n");
         S->mesh->close();
