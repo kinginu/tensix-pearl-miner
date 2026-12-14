@@ -80,6 +80,11 @@ void kernel_main() {
     };
     // B' panels: one panel load and one of its pages in flight at a time; with PACE, page q of panels 2.. is issued
     // only after PACE * q more state pages, which spreads the loads of all cores over the panel instead of a burst.
+#ifndef PB_BSTG
+#define PB_BSTG 0   // dev.cpp PB_BSTG=1
+#endif
+    static_assert(!PB_BSTG || nRB >= 2, "the panel pacing needs two block rows");
+    [[maybe_unused]] const uint32_t bstg = PB_BSTG ? ((core_idx * 3) % 32) * PACE / 32 : 0u;
     uint32_t issued = 0, pushed = 0, t_issue = 0, inflight_cycles = 0, t_lastpush = 0, tb = 0, q = 0, pg0 = 0, l1p = 0, pgc = 0;
     bool loading = false, page_inflight = false;
     auto panel = [&]() {
@@ -101,7 +106,19 @@ void kernel_main() {
             pg0 = pgc; q = 0; loading = true;
             issued++;
         }
-        if (loading && q < NPG && (issued <= 2 || pgc >= pg0 + PACE * q)) {
+        bool due;
+#if PB_BSTG
+        // BSTG: per-core stagger of the paced page loads, on the absolute schedule capped two block rows before the end
+        // of the panel being computed (the Blackhole writer's PB_BSTG path)
+        {
+            const uint32_t t = PACE * q + bstg, cap = 2 * nRB - 4;
+            const int32_t d = (int16_t)(uint16_t)(pgc - 2 * nRB * (issued - 2));
+            due = issued <= 2 || d >= (int32_t)(t < cap ? t : cap);
+        }
+#else
+        due = issued <= 2 || pgc >= pg0 + PACE * q;
+#endif
+        if (loading && q < NPG && due) {
             if (!NOREL || issued <= 2) {
                 noc_async_read_set_trid(PTRID);
                 noc_async_read(bacc.get_noc_addr((issued - 1) * NCORES * NPG + core_idx * NPG + q), l1p + q * PB, PB);

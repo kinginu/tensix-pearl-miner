@@ -17,6 +17,14 @@ void kernel_main() {
     constexpr uint32_t nRB = get_compile_time_arg_val(3), cb_a = get_compile_time_arg_val(4), cb_b = get_compile_time_arg_val(5);
     constexpr uint32_t cb_j = get_compile_time_arg_val(6), cb_j2 = get_compile_time_arg_val(7), P = get_compile_time_arg_val(8);
     constexpr uint32_t RT = 2, NCH = Kt / KB, PANEL = Kt * CT;
+#ifndef PB_HO
+#define PB_HO 0   // dev.cpp PB_HO=1: no math STALLWAIT before the hand-over to the pack thread
+#endif
+#ifndef PB_DEFER
+#define PB_DEFER 0   // dev.cpp PB_DEFER=1: the state tile of a block row is packed at the next visit of its Dst half
+#endif
+    constexpr bool HO = PB_HO, DEFER = PB_DEFER;
+    [[maybe_unused]] bool pend[RT] = {};
     static_assert(KB == 4 && CT >= 1 && CT <= 3, "one Pearl chunk per hand-over; tile 4r + 3 holds the state");
     compute_kernel_hw_startup<SrcOrder::Reverse>(cb_a, cb_b, cb_j);
     MATH((TTI_SEMINIT(2, 0, p_stall::SEMAPHORE_1)));
@@ -41,10 +49,27 @@ void kernel_main() {
                 for (uint32_t r = 0; r < RT; r++) {
                     MATH((ckernel::math::math_dest_wait()));
                     for (uint32_t k = 0; k < KB; k++) matmul_block(cb_a, cb_b, r * KB + k, (c * KB + k) * CT, 4 * r, 0, CT, 1, KB);
-                    MATH((ckernel::math::set_math_semaphores()));
+                    // HO: no wait for the FPU; the transcript reads the tile written last more than 100 instructions later
+                    if constexpr (HO && CT > 1) MATH((TTI_SEMPOST(semaphore::t6_sem(semaphore::MATH_PACK))));
+                    else MATH((ckernel::math::set_math_semaphores()));
                     PACK((TTI_SEMWAIT(p_stall::STALL_TDMA | p_stall::STALL_SYNC | p_stall::STALL_SFPU, semaphore::t6_sem(semaphore::MATH_PACK), p_stall::STALL_ON_ZERO)));
+                    if constexpr (DEFER) {   // the previous block row's state, before this chunk's first jackpot store
+                        if (pend[r]) {
+                            pend[r] = false;
+                            cb_reserve_back(cb_j, 1);
+                            pack_tile(4 * r + 3, cb_j);
+                            cb_push_back(cb_j, 1);
+                            cb_reserve_back(cb_j2, 1);
+                            pack_tile(4 * r + 3, cb_j2);
+                            cb_push_back(cb_j2, 1);
+                            PACK((TTI_STALLWAIT(p_stall::STALL_SFPU, p_stall::PACK)));
+                        }
+                    }
                     PACK((r ? tr::row_chunk<1, CT>(c) : tr::row_chunk<0, CT>(c)));
-                    if (last) {
+                    if (DEFER && last && (rb + 1 < nRB || !last_panel)) {
+                        PACK((r ? tr::fill_row<1, CT>() : tr::fill_row<0, CT>()));
+                        pend[r] = true;
+                    } else if (last) {
                         PACK((TTI_STALLWAIT(p_stall::STALL_PACK, p_stall::WAIT_SFPU)));
                         cb_reserve_back(cb_j, 1);
                         pack_tile(4 * r + 3, cb_j);

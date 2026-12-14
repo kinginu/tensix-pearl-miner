@@ -167,6 +167,12 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         const std::string kd = std::string(kdir) + "/";
         std::map<std::string, std::string> dmdef;
         if (std::getenv("PEARL_NOHASH")) dmdef["PB_NOHASH"] = "1";
+        // kernel switches ported from Blackhole (default off): PB_HO, PB_DEFER (compute), PB_BSTG (writer)
+        auto on = [](const char* v) { const char* e = std::getenv(v); return e && atoi(e) != 0; };
+        std::map<std::string, std::string> cdef;
+        if (on("PB_HO")) cdef["PB_HO"] = "1";
+        if (on("PB_DEFER")) cdef["PB_DEFER"] = "1";
+        if (on("PB_BSTG")) dmdef["PB_BSTG"] = "1";
         auto reader = CreateKernel(program, kd + "reader.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_0, .noc = NOC::RISCV_0_default, .compile_args = rct, .defines = dmdef});
         auto writer = CreateKernel(program, kd + "writer.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_1, .noc = NOC::RISCV_1_default, .compile_args = wct, .defines = dmdef});
         ComputeConfig cc;
@@ -174,6 +180,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         cc.fp32_dest_acc_en = true;
         cc.dst_full_sync_en = true;
         cc.compile_args = {c.CT, KB, c.Kt, nRB, cb_a, cb_b, cb_j, cb_j2, Pc};
+        cc.defines = cdef;
         CreateKernel(program, kd + "compute.cpp", crs, cc);
         for (uint32_t y = 0; y < NY; y++)
             for (uint32_t x = 0; x < NX; x++) {

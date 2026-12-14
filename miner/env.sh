@@ -1,6 +1,6 @@
 # Sourced by the miner scripts. Sets ROOT, ARCH, PY, LIB, PEARL_LOGDIR and the tt-metal runtime environment.
 # Required: TT_METAL_HOME (a built tt-metal tree). Optional: PEARL_ARCH (default: detected), PEARL_PY, PEARL_LOGDIR,
-# PEARL_ALLOWED_HOLDERS, PEARL_PSPLIT (Wormhole), PEARL_SYSFS (default /sys/class/tenstorrent; another directory simulates a host in tests).
+# PEARL_ALLOWED_HOLDERS, PEARL_PSPLIT and PEARL_N300_CHIP (Wormhole), PEARL_SYSFS (default /sys/class/tenstorrent; another directory simulates a host in tests).
 # shellcheck shell=bash
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -74,7 +74,13 @@ chip_env() {
     unset PEARL_MESH PB_PSPLIT PEARL_NCORES
     case "$(card_type "$(chip_devs "$1")")" in
     n150*) ;;
-    *) export PEARL_MESH=1x2 PEARL_NCORES=128 ;;
+    *)
+        # PEARL_N300_CHIP=L or R: only that chip of the board (measurements; the other chip stays idle)
+        case "${PEARL_N300_CHIP:-}" in
+        L) export TT_DEV=0 PEARL_NCORES=64 ;;
+        R) export TT_DEV=1 PEARL_NCORES=64 ;;
+        *) export PEARL_MESH=1x2 PEARL_NCORES=128 ;;
+        esac ;;
     esac
     for e in ${PEARL_PSPLIT:-}; do
         [ "${e%%=*}" = "$1" ] && [ -n "${PEARL_MESH:-}" ] && export PB_PSPLIT=${e#*=}

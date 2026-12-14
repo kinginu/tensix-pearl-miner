@@ -39,6 +39,19 @@ The R chip runs about 7 % faster than the L chip at the same 85 W (silicon sprea
 
 Resets: on a four-board host a reset of one n300 left that board unable to open (Ethernet heartbeat timeout), and only a reset of all boards recovered it. After a hang the supervisor therefore stops every board and then resets all of them (`tt-smi -r`), at most once per hour; otherwise everything stays stopped.
 
+## Version 0.2.0 kernel changes on Wormhole
+
+The 0.2.0 kernel changes (docs/DESIGN.md section 11) are Blackhole changes. On Wormhole the shared host code of 0.2.0 runs with the unchanged Wormhole kernel by default. Three of the changes are pure kernel logic without Wormhole-specific instructions and are ported behind switches, off by default:
+
+| switch | status on Wormhole |
+|---|---|
+| `PB_HO=1`, `PB_DEFER=1` (compute), `PB_BSTG=1` (writer) | ported; golden-exact on one L chip (m 256 / 512, P 3 / 4, 3 nonces each, alone and combined; the `PB_BMASK=-2` control fails on every tile); rate at the 85 W cap not yet measured, so they stay off |
+| `PB_ONERECT` | not needed: the 8 worker columns of a Wormhole row are already one multicast rectangle |
+| `PB_FOLD` (row-chunk MOP) | not ported: the Blackhole MOP relies on Blackhole's kernel-throttle hooks and its Dst and replay layout; it needs its own Wormhole version and a silicon check |
+| `PB_W6` (three B' panel slots) | not ported: three panel slots (1,253,376 bytes) plus the A' ring do not fit the Wormhole L1 with the current ring settings |
+
+Kernel switches are set in the environment, as on Blackhole (`PB_HO=1 PB_DEFER=1 PB_BSTG=1 miner/pearl-miner offline ...`). `PEARL_N300_CHIP=L` or `R` runs one chip of an n300 alone (measurements only; mining uses both chips as a mesh).
+
 ## Wormhole vs Blackhole in the transcript code
 
 1. The SFPLOAD/SFPSTORE address-mode field is 2 bits: `ADDR_MOD_3` (and 7) are programmed to no increment on the pack thread.
