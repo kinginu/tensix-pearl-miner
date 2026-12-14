@@ -4,6 +4,7 @@
 #   ./mine.sh PAYOUT_ADDRESS [OPTIONS]   set up what is missing, check one chip, then mine on all chips
 #   ./mine.sh status                     one-screen status
 #   ./mine.sh stop                       clean stop (miners drain and close their chips)
+#   ./mine.sh --version                  print the version
 #
 # The address may also come from PEARL_ADDRESS. Options (environment variable in brackets):
 #   --pool-host HOST    pool endpoint (PEARL_POOL_HOST; default: the pool host in miner/config.example.json)
@@ -32,6 +33,7 @@ if [ -z "${PEARL_POOL_CONFIG:-}" ] && [ -f "$ROOT/miner/config.local.mine.json" 
 case "${1:-}" in
 status) shift; exec "$MINER" status "$@" ;;
 stop) shift; exec "$MINER" stop "$@" ;;
+--version) echo "tensix-pearl-miner $(cat "$ROOT/VERSION")"; exit 0 ;;
 -h|--help|help) awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; exit 0 ;;
 esac
 
@@ -92,6 +94,7 @@ CHIPS=${CHIPS:-$FOUND}
 [ -n "${CHIPS// /}" ] || die "no chips found"
 cards=$(for d in $(devs); do card_type "$d"; done | sort | uniq -c | awk '{printf "%s%s x %s", sep, $1, $2; sep=", "}')
 UNIT=$([ "$ARCH" = wormhole ] && echo board || echo chip)
+say "tensix-pearl-miner $(cat "$ROOT/VERSION")"
 say "board: $ARCH ($cards), ${UNIT}s found: $FOUND; mining on: $CHIPS"
 if [ "$DRY" = 1 ]; then
     for c in $CHIPS; do

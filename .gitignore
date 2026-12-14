@@ -29,3 +29,7 @@ vecs/
 
 # Local pool configuration: payout address and pool credentials
 miner/config.local.*
+
+# Compiler output
+*.o
+*.so

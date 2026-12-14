@@ -1,11 +1,16 @@
 # results: the files behind the numbers in the documentation
 
+Since version 0.2.0 the summaries quote per-chip kernel figures as the all-chip average (each chip measured alone, docs/RESULTS.md section 8); older single-chip files below stay as historical data.
+
 | file | backs |
 |---|---|
 | `tenstorrent_measured.csv` | the Tenstorrent bars in the README figures, and the other headline measurements; column `basis` marks the one extrapolated row |
 | `gpu_reference.csv` | third-party GPU hashrate and power, one row per source, with URL and fetch date |
 | `network.csv` | difficulty, block reward, price used for the revenue figure and the README's revenue line |
-| `single-chip/summary-12min.txt` | 92.3 TH/s sustained on one chip, 256 / 256 shares, completeness checks |
+| `kernel-versions/blackhole.txt` | the reference metric: kernel 0.1.0 and 0.2.0 on each of 4 Blackhole chips, per-chip table and averages |
+| `kernel-versions/golden.txt` | golden mode of both kernel versions on Blackhole, and of the 0.2.0 host code and the ported switches on one Wormhole chip, with the must-fail control |
+| `pool/stability-v020-50h.txt` | kernel 0.2.0 on a pool for 50.4 h on two chips: shares, completeness checks |
+| `single-chip/summary-12min.txt` | historical (kernel 0.1.0, one chip): 92.3 TH/s over 12 min, 256 / 256 shares, completeness checks |
 | `single-chip/summary-smoke.txt` | a 2.5-minute run of the same kind (reference for the smoke test) |
 | `multi-chip/summaries.txt` | 348 TH/s for four chips, board input power, power model, fewer-cores sweep, fidelity power test |
 | `pool/pool-run-24h.txt` | 23 h 48 min pool run: 328.8 TH/s, 3,172 / 3,175 shares accepted |

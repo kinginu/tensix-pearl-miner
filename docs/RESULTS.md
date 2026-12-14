@@ -2,22 +2,25 @@
 
 Blackhole numbers were measured in 2026-11/12 on one host with two Tenstorrent P300c boards (four Blackhole ASICs, a QuietBox; firmware bundle 19.15.0.0, KMD 2.11.0, 16-thread x86 host CPU, about 250 GB RAM), with a second, independent QuietBox in section 5, Wormhole numbers on n300 boards (section 7), unless marked estimated, modelled or extrapolated. Hashrate is in MAC/s: one Pearl "hash" is one int7 x int7 multiply-accumulate (PROTOCOL.md section 20), so 1 TH/s = 10^12 MAC/s. "Effective" rates count hash tiles fully processed x 256 x 4096 MAC divided by wall time, including job switches, share checks and every other overhead. The files behind each table are in `results/`.
 
+**How we measure kernel versions (the reference metric).** Per-chip kernel figures (rate, cycles per pass, clock, power, efficiency) come from every chip of a machine measured on its own: one chip loaded at a time, the other chips idle, offline mining with share verification and completeness checks (`miner/bench/kernel_ab.sh`), the same tree and shape for every version (m 16384, 32 panels, a new job every 190 s), 8 minutes per version and chip, versions alternated in order from chip to chip, the first 2 minutes of each run discarded. Each quantity is averaged over the chips: the mean, and with 5 or more chips the trimmed mean without the lowest and the highest chip, with fewer chips the median. Version gains are paired per chip (new / old - 1) and averaged the same way (`miner/bench/py/kernel_ab_summary.py`). These figures describe one loaded chip and are not full-machine rates; whole-machine results (several chips at once, pool runs) are a separate quantity and are labelled as such. Earlier single-chip figures are replaced by this metric; the raw files stay in `results/`.
+
 ## 1. Headline
 
 | quantity | value | conditions | file |
 |---|---:|---|---|
-| burst rate, one chip, 1350 MHz | **137.4 TH/s** | GEMM + transcript + BLAKE3, steady state of ~10 ms launches (below the power-limit time constant), k = 4160 | `results/transcript/grid_timing.log` |
-| transcript + hashing overhead | **+1.2 %** (k 4160), +0.5 % (k 16448) | vs the same exact GEMM without transcript | same |
-| sustained, one chip alone | **92.3 TH/s** | 12 min offline mining, 4 jobs, aiclk 932 MHz mean, 124.9 W VCORE, ASIC at most 55 C | `results/single-chip/summary-12min.txt` |
-| sustained, 4 chips | **348.1 TH/s** (85.0-90.4 per chip) | 16 min offline mining, 6 jobs per chip, ASICs 71-76 C | `results/multi-chip/summaries.txt` (s4_all4) |
-| sustained, 4 chips, on a pool | **341.3 TH/s** (83.7-88.4 per chip) | 1.02 h on HeroMiners after the faster job switches and the previous-job policy (miner/README.md) | `results/pool/job-switch.txt` |
+| per chip, kernel 0.2.0 | **97.7 TH/s** | reference metric: mean over the 4 chips of a QuietBox, one chip loaded at a time, offline, 8-minute runs; 885 MHz, 124.4 W VCORE, 205.1 M cycles per pass | `results/kernel-versions/blackhole.txt` |
+| per chip, kernel 0.1.0 | 91.3 TH/s | same method; 920 MHz, 124.4 W, 227.9 M cycles per pass | same |
+| kernel 0.2.0 against 0.1.0 | **+7.0 %** per chip (range +6.6 to +7.5 %) | paired per chip, same power | same |
+| transcript + hashing overhead | **+1.2 %** (k 4160), +0.5 % (k 16448) | vs the same exact GEMM without transcript (kernel 0.1.0) | `results/transcript/grid_timing.log` |
+| sustained, 4 chips at once (kernel 0.1.0) | **348.1 TH/s** | 16 min offline mining, 6 jobs per chip, ASICs 71-76 C | `results/multi-chip/summaries.txt` (s4_all4) |
+| sustained, 4 chips, on a pool (kernel 0.1.0) | **341.3 TH/s** | 1.02 h on HeroMiners after the faster job switches and the previous-job policy (miner/README.md) | `results/pool/job-switch.txt` |
 | sustained, 4 chips, on a pool, long run | **328.8 TH/s** | 23 h 48 min on HeroMiners with the previous job-switch code, a new job every ~31 s | `results/pool/pool-run-24h.txt` |
 | pool shares | **3,172 accepted of 3,175 submitted**; 0 rejected as invalid, 1 rejected as stale, 2 unanswered | the 23 h 48 min run | same |
 | VCORE power per chip | 123.7-124.9 W | the per-ASIC TDP limit is 125 W | |
 | board input power, 4 chips | **1,054 W** mean (1,156 W max) | firmware INPUT_POWER of both boards, 10 Hz | `results/multi-chip/summaries.txt` |
-| efficiency, core rail | **0.70 TH/s per W** (4-chip box), 0.74 (one chip alone, cooler) | VCORE telemetry only | |
+| efficiency, core rail | **0.79 TH/s per W** per chip with kernel 0.2.0, 0.73 with 0.1.0 (reference metric, ASIC about 59 C); 0.70 for the 4-chip box at 71-76 C (0.1.0) | VCORE telemetry only | `results/kernel-versions/blackhole.txt` |
 | efficiency, board input | **0.33 TH/s per W** offline, 0.32 on the pool | 348.1 / 1,054 W and 341.3 / 1,054 W; host not included | |
-| second QuietBox, 4 chips, on a pool | **340.8 TH/s** (78.8-89.3 per chip) | one steady hour, firmware 19.17.1.0, 232 / 232 shares accepted; the first box did 337.4 in the same hour | `results/pool/second-box.txt` |
+| second QuietBox, 4 chips, on a pool (kernel 0.1.0) | **340.8 TH/s** | one steady hour, firmware 19.17.1.0, 232 / 232 shares accepted; the first box did 337.4 in the same hour | `results/pool/second-box.txt` |
 | Wormhole n300 board, both chips, on a pool | **53.55 TH/s** | one 1 x 2 mesh process, 28 min, 84 + 84 W chip power (section 7) | `results/wormhole/n300.txt` |
 | two n300 boards on a pool | **109.1 TH/s** (53.4 + 55.7) | 29 min, 336 W chip power, 26 shares accepted, 0 rejected, 0 invalid | same |
 
@@ -33,43 +36,45 @@ Power definitions. *VCORE* is the KMD hwmon `power1_input`, the core-rail power 
 | transcript, one core, vs reference model | k 4160 .. 65536, CT 1..3, 3 operand format pairs | jackpots, hashes and hit lists all equal | `results/transcript/` |
 | transcript, full chip | k 4160 (m 8192, n 10560) and k 16448 | 0 / 337,920 and 0 / 225,280 hash tiles wrong; hit lists equal | `results/transcript/grid.log` |
 | miner golden mode | 3 shapes x 3 nonces, both slots, paced and unpaced panel loads | 0 bad of 31,680 / 42,240 / 63,360 tiles per nonce | (offline driver) |
-| 12 min offline run | every device share | 256 / 256 accepted by the official verifier; 118 / 118 completeness checks equal (9.97 M tiles recomputed, 0 missing, 0 extra); 26 / 26 wrong-nonce and 26 / 26 perturbed-header controls rejected | `results/single-chip/summary-12min.txt` |
+| kernel 0.1.0 and 0.2.0 golden mode, this tree | 0.2.0 defaults at 4 shapes (m 256 to 1024, P 4 to 8) and odd P, TRISC1 hashing, 0.1.0 at 2 shapes | 0 bad tiles, hit lists equal; the B'-corruption control fails on every tile | `results/kernel-versions/golden.txt` |
+| kernel comparison runs (8 x 8 min, 4 chips) | every device share | 1,368 / 1,368 accepted by the official verifier; 166 / 166 completeness checks equal; 139 / 139 control shares rejected | `results/kernel-versions/blackhole.txt` |
+| 50.4 h pool run, kernel 0.2.0, 2 chips | every device share | 3,912 accepted, 0 rejected, 0 locally invalid; 783 / 783 completeness checks equal | `results/pool/stability-v020-50h.txt` |
 | 16 min, 4 chips | every device share | 1,195 / 1,195 verified; 149 / 149 completeness checks equal | `results/multi-chip/summaries.txt` |
 | 23 h 48 min pool run | every device share | 3,228 / 3,228 verified locally before submission; 163 / 163 controls rejected; 874 / 874 completeness checks equal over the whole pool deployment | `results/pool/pool-run-24h.txt` |
 
-## 3. Speed breakdown, one chip
+## 3. Speed per chip
 
-| quantity | TH/s | note |
-|---|---:|---|
-| exact GEMM only, 1350 MHz, steady | 139.0 | 35.0 cycles per 32x32x32 tile-matmul per core |
-| + SFPU transcript | 137.9 | |
-| + BLAKE3 and hit records (full) | 137.4 | 35.42 cycles per tile-matmul; 1.249 TH/s per core |
-| same cycles at the sustained 932 MHz (estimated) | 94.9 | -31 %: power limit |
-| offline miner timing mode, paced panel loads | 94.9 | 36.24 cycles per tile-matmul |
-| 12 min mining, median pass interval | 92.5 | includes check passes and side processes |
-| **12 min mining, effective (all tiles / wall)** | **92.3** | job setup 0.48 % of wall; device idle between passes 10 us |
+Reference metric (section 8): mean over the 4 chips of one QuietBox, one chip loaded at a time, offline, 8-minute runs.
 
-Peak for reference (estimated from 16 cycles per fidelity phase per tile): HiFi2 = 1024 MAC/cycle/core = 1.38 TH/s per core at 1350 MHz, 152 TH/s for 110 cores. The full transcript run reaches 90 % of it per core.
+| quantity | kernel 0.1.0 | kernel 0.2.0 |
+|---|---:|---:|
+| effective rate | 91.3 TH/s | **97.7 TH/s** |
+| device cycles per pass (22.7 T MAC) | 227.9 M | 205.1 M |
+| cycles per 32x32x32 tile-matmul per core | 36.23 | 32.59 |
+| aiclk at the 125 W limit | 920 MHz | 885 MHz |
+| VCORE | 124.4 W | 124.4 W |
+| energy per MAC, core rail | 1.36 pJ | 1.27 pJ |
 
-## 4. Multi-chip
+Peak for reference (estimated from 16 cycles per fidelity phase per tile): HiFi2 = 1024 MAC/cycle/core, 32 cycles per tile-matmul. Kernel 0.2.0 reaches 98.2 % of it per core in mining (0.1.0: 88.3 %). Uncapped, at the full 1350 MHz over launches of about 10 ms (shorter than the power-limit time constant), kernel 0.1.0 ran at 137.4 TH/s on one chip (`results/transcript/grid_timing.log`); this burst figure was not re-measured as an all-chip average.
+
+## 4. Multi-chip (whole machine, kernel 0.1.0)
 
 | run | chips | wall | TH/s (sum of per-chip) | shares verified | VCORE W (sum) | board input W | TH/s per W (VCORE / board) |
 |---|---:|---:|---:|---|---:|---:|---|
-| one chip, 51 C start | 1 | 2 min | 93.35 | 34 / 34 | 124.5 | | 0.750 / - |
-| one chip, after a warm run | 1 | 2 min | 87.49 | 37 / 37 | 124.7 | 632 (both boards; one chip loaded) | 0.702 / - |
 | two chips, one board | 2 | 5 min | 180.9 | 196 / 196 | 248.6 | not logged | 0.728 / - |
 | **four chips** | 4 | 16 min | **348.1** | **1,195 / 1,195** | 495.3 | **1,054** | 0.703 / **0.330** |
 | four chips (cut short by a host power loss) | 4 | 13.7 min | 346.8 | 1,001 / 1,001 | 496.0 | not logged | 0.699 / - |
 
-Each ASIC sits at its own 125 W VCORE limit; neighbours change only the temperature. Clock at 125 W fell from 945 MHz at 51 C to 870-920 MHz at 71-78 C (leakage), which is the whole 93 -> 85-90 TH/s per-chip difference. Idle boards read about 230-250 W each; one chip at 125 W VCORE adds about 145 W of board input. The board inputs averaged 523 and 531 W against the firmware's 550 W `board_power_limit`: close, but it did not bind.
+Each ASIC sits at its own 125 W VCORE limit; neighbours change only the temperature. With all four chips loaded the ASICs run at 71-78 C instead of about 59 C with one chip loaded, and the clock at 125 W falls accordingly (leakage), so the box rate per chip is below the reference metric of section 3. Idle boards read about 230-250 W each; one chip at 125 W VCORE adds about 145 W of board input. The board inputs averaged 523 and 531 W against the firmware's 550 W `board_power_limit`: close, but it did not bind.
 
 Host load in the 4-chip run: 1.7 cores per miner process; RAM in use rose by 36 GB.
 
-## 5. Pool operation
+## 5. Pool operation (whole machine)
+
+All rows are kernel 0.1.0 except the stability run of kernel 0.2.0 at the end of this section.
 
 | stage | chips | wall | accepted / rejected / pool-stale | effective TH/s |
 |---|---:|---:|---|---:|
-| first pool test | 1 | 24 min | 20 / 0 / 0 | 86.0 |
 | per-chip B' generation | 4 | 31 min | 61 / 0 / 0 | 311.3 |
 | shared B', lazy checker (final code) | 4 | 5 min | 18 / 0 / 0 | 342.7 |
 | shared B', continuous | 4 | **23 h 48 min** | **3,172 / 0 / 1** (+ 2 unanswered) | **328.8** |
@@ -78,15 +83,17 @@ Host load in the 4-chip run: 1.7 cores per miner process; RAM in use rose by 36 
 | notify-driven job switch + previous-job policy (current) | 4 | 1.0 h | | **341.3** |
 | second QuietBox, current code (independent machine) | 4 | 1.0 h | 232 / 0 / 0 since its start | **340.8** |
 
-Second box (firmware bundle 19.17.1.0, same limits: 125 W per ASIC, 550 W per board): per chip 89.3 / 78.8 / 87.2 / 85.5 TH/s at 908 / 803 / 887 / 869 MHz and 71.8 / 75.5 / 70.9 / 74.0 C; board input 1,077 W mean (1,207 W max), of which about 470 W is drawn idle with the devices open. One chip's leakier silicon holds it at the 800 MHz minimum clock (about 79 instead of about 86 TH/s): chip-to-chip variation. Its kernels were built with a newer tt-metal (`b3101d25`, which already contains the `[[nodiscard]]` fix). The first box ran 337.4 TH/s in the same hour.
+Second box (firmware bundle 19.17.1.0, same limits: 125 W per ASIC, 550 W per board): 70.9-75.5 C; board input 1,077 W mean (1,207 W max), of which about 470 W is drawn idle with the devices open. Its kernels were built with a newer tt-metal (`b3101d25`, which already contains the `[[nodiscard]]` fix). The first box ran 337.4 TH/s in the same hour.
 
 Totals to date: the first box has mined on the pool since 2026-12-03 with every submitted share verified locally first. Pool counters for the wallet across all machines at 2026-12-06: 9,515 good, 0 invalid, 8 stale.
 
 The pool (HeroMiners, PPS+, 1 % fee) issues a new header about every 31-35 s with a static share difficulty of 2^21 (one share per 2^53 MAC). In the 23 h 48 min run each new header cost a drain of two in-flight passes and a new B' (1.4 s with four chips sharing one B'); the current code starts B' at notify and re-checks the job before queuing each pass (0.74 s per switch), and the previous-job policy follows every second same-height refresh (+1.35 % per chip). Over the 23 h 48 min run, job setup took 2.4-2.5 % of each chip's time and 1.7 % of passes finished after their job had changed. Median submit-to-accept latency was 0.16 s; one connection for the whole run. Pool client: 0.7 % of a core and 40 MB; share check per share: 50 ms proof build and 3 ms verify in a side process.
 
+Kernel 0.2.0, stability on the pool: two chips of one QuietBox mined for 50.4 h (2026-12-11 to 12-13) with an earlier build of the 0.2.0 kernel: 194.7 TH/s effective for the two chips together, 3,932 shares found, 3,912 accepted, 0 rejected, 0 locally invalid, 783 of 783 completeness checks equal, no hangs, restarts or resets (`results/pool/stability-v020-50h.txt`). This is a stability statement for those two chips, not a kernel comparison (section 8).
+
 ## 6. Power model
 
-Fit over 14 operating points (6 grid sizes, 1-4 chips, 51-78 C), rms 3.1 W:
+Kernel 0.1.0. Fit over 14 operating points (6 grid sizes, 1-4 chips, 51-78 C), rms 3.1 W:
 
     P_VCORE = 1.86 mW/(core MHz V^2) x cores x f x V^2 + 79.7 W/V^2 x V^2
 
@@ -96,7 +103,8 @@ About 1.6 W per active core at 1350 MHz / 0.80 V plus 37 W at 685 mV (51 W at 0.
 |---:|---:|---:|---:|---:|---|
 | 600 | 685 | 95 | 60 | 0.63 | model |
 | 800 | 685 | 114 | 80 | 0.69 | model |
-| 886-945 | 685 | 124-125 | 87-93 | 0.70-0.75 | **measured, at the 125 W cap** |
+| 920 | 685 | 124.4 | 91.3 | 0.73 | **measured, at the 125 W cap, kernel 0.1.0** (section 3) |
+| 885 | | 124.4 | 97.7 | 0.79 | measured, at the 125 W cap, kernel 0.2.0 (section 3; outside the 0.1.0 fit) |
 | 1037 | 697 | 142 | 103 | 0.72 | model |
 | 1191 | 730 | 173 | 118 | 0.69 | model |
 | 1350 | 805 | ~230 | 134 | 0.58 | model |
@@ -106,6 +114,8 @@ The operating point at the cap is already at the efficiency optimum. A higher TD
 Temperature: at the cap each +1 C of ASIC temperature lowers the clock by 3.6-5.6 MHz and the rate by 0.36-0.63 T MAC/s per chip (0.42-0.76 %), about 1.9 T MAC/s per C for the box (10-minute blocks of the pool run, 70-77 C). The test box's liquid loop already ran its pump and radiator fans at 100 %.
 
 ## 7. Wormhole (n300)
+
+All rows are the Wormhole kernel of version 0.1.0 (unchanged by default in 0.2.0). The single-chip rows predate the reference metric of section 8; an 8-chip average with the 0.2.0 tree has not been measured yet.
 
 Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-12-02 to 2026-12-05 in the development tree and on 2026-12-07 with this repository's tree (build, tests, `mine.sh --dry-run`, `smoke_test.sh`, offline bench, pool start and stop; rows marked "this tree"). File: `results/wormhole/n300.txt`.
 
@@ -144,3 +154,24 @@ Operations: on the four-board host, a reset of one n300 left that board unable t
 Power (2026-12-07, no wall meter; RAPL and IPMI need root, and firmware 19.16 publishes no board input or 12 V rail reading). Measured chip core-rail power: about 72 W for all eight chips idle with the devices closed, 44-47 W per board with the device opened and idle (the clock goes to 1000 MHz), 168-170 W per loaded board, 680 W for eight loaded chips (read for 50 s on 2026-12-05). Estimated: 195-215 W per loaded board at its input and 50-70 W idle (voltage-regulator losses, GDDR6, Ethernet, fans), 100-150 W for the host idle plus 10-30 W loaded, 92 % power-supply efficiency; wall power about 330-470 W idle, 530-700 W with one loaded board, 740-920 W with two, **1,130-1,350 W with four (11.3-13.5 A at 100 V)**. Two wall-meter readings would settle it: idle with the devices closed, and two boards mining; per board = (P_two_boards - P_idle) / 2, four boards about P_idle + 4 x per board.
 
 Not measured: the 8-chip configuration, pool mining over many hours, board input power.
+
+## 8. Kernel versions
+
+The reference metric (defined at the top of this document): each chip measured alone, offline, 8 minutes per version, first 2 minutes discarded, then averaged over the chips. Blackhole: the 4 chips of one QuietBox (firmware bundle 19.15.0.0, 125 W per ASIC), this repository's tree, version 0.1.0 = `PB_KERNEL=0.1.0`, version 0.2.0 = the defaults; 2026-12-14. With 4 chips the average is the mean, with the median beside it.
+
+| quantity (mean over 4 chips; median) | kernel 0.1.0 | kernel 0.2.0 | paired change per chip |
+|---|---:|---:|---:|
+| effective rate, TH/s | 91.3 (90.3) | **97.7** (96.3) | **+7.0 %** (median +6.9 %, range +6.6 to +7.5 %) |
+| device cycles per pass, M | 227.9 (228.0) | 205.1 (205.1) | -10.0 % |
+| aiclk, MHz | 920 (909) | 885 (873) | -3.8 % |
+| VCORE, W | 124.4 (124.4) | 124.4 (124.4) | 0.0 % |
+| ASIC temperature, C | 58.6 (59.0) | 58.7 (58.8) | |
+| core-rail efficiency, TH/s per W | 0.73 | 0.79 | +7.0 % |
+| energy per MAC, core rail | 1.36 pJ | 1.27 pJ | -6.5 % |
+
+Every share of these runs passed the official verifier (1,368 / 1,368), every completeness check was equal (166 / 166), every control was rejected. The per-chip table is in `results/kernel-versions/blackhole.txt`; golden-mode results of both versions in `results/kernel-versions/golden.txt`.
+
+Board input power was not logged per chip in these runs. Both kernels hold every chip at the same 125 W core-rail limit (124.4 W measured in both), so the efficiency figures at input power use the measured whole-box input power of kernel 0.1.0 (1,054 W for 4 chips) for both versions; for 0.2.0 that is an assumption, not a measurement.
+
+Wormhole: the 0.2.0 host code was checked in golden mode on one n300 chip with the default Wormhole kernel and with the ported switches `PB_HO`, `PB_DEFER` and `PB_BSTG` (`results/kernel-versions/golden.txt`); their rate has not been measured, so the Wormhole kernel default is unchanged ([wormhole/README.md](../wormhole/README.md)).
+

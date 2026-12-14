@@ -1,0 +1,21 @@
+Kernel 0.2.0 on a pool: stability run, 2026-12-11 07:46 UTC to 2026-12-13 10:13 UTC (50.44 h), two Blackhole chips of
+one QuietBox (P300c, 125 W per ASIC), HeroMiners, an earlier build of the same kernel (switches PB_FOLD=4 PB_HO=1
+PB_DEFER=1 PB_BSTG=1 PB_ONERECT=1 PB_W6=1 PB_T1H=0 PB_NBH=2, the 0.2.0 defaults). A stability statement: the chips are
+not the same as in the kernel comparison (results/kernel-versions/), so the rates are not a kernel comparison.
+
+                                chip A          chip B          both
+passes                          804,242         761,476         1,565,718
+effective T MAC/s               100.03          94.69           194.7 (downtime included)
+median device cycles per pass   205.1 M         205.1 M
+shares found / submitted        1,980 / 1,970   1,952 / 1,946   3,932 / 3,916
+shares accepted                 1,968           1,944           3,912
+rejected by the pool            0               0               0
+locally invalid                 0               0               0
+pool stale / local stale        0 / 10          0 / 6           0 / 16
+ack timeouts                    1               2               3
+completeness checks equal       402 / 402       381 / 381       783 / 783 (0 missing, 0 extra)
+hash tiles recomputed           33,960,960      32,186,880
+chip restarts, hangs, resets    0               0               0
+
+Criteria (all passed on both chips): 0 locally invalid shares, 0 pool rejects other than stale, 0 completeness
+mismatches, 0 hangs, at most 208 M cycles per pass, over 24 h and more.

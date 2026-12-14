@@ -1,0 +1,32 @@
+Blackhole kernel versions 0.1.0 and 0.2.0, the reference metric (docs/RESULTS.md section 8), 2026-12-14 (UTC).
+
+One QuietBox (2 x P300c, 4 Blackhole chips), firmware limits 125 W per ASIC (core rail), tt-metal upstream b0eb80aa (with one unrelated ttnn kernel fix on top). This
+repository's tree; 0.1.0 = the same tree with PB_KERNEL=0.1.0 (all 0.2.0 switches off), 0.2.0 = the defaults.
+Each chip on its own: the other three chips idle (devices closed), offline mining (miner/bench/kernel_ab.sh: m 16384,
+32 panels, a new synthetic job every 190 s, every share through the official verifier, completeness check every 100th
+nonce), 8 minutes per version, order alternated between chips (chip 0 and 2: 0.1.0 first; chip 1 and 3: 0.2.0
+first). The first 120 s of each run are discarded. T MAC/s = hash tiles of the passes finished in the remaining
+window x 256 x 4096 / window; M cycles = median device cycles per pass; aiclk, W (VCORE, the power the firmware
+limits) and ASIC C = KMD hwmon means over the window. Evaluated with miner/bench/py/kernel_ab_summary.py.
+
+chip  version  T MAC/s  M cycles/pass  aiclk MHz  W      ASIC C  passes in window
+0     0.1.0      89.75          228.0        905  124.1    55.6  1427
+0     0.2.0      96.13          205.1        871  124.6    57.0  1528
+1     0.1.0      94.88          227.9        956  124.4    60.9  1509
+1     0.2.0     102.01          205.1        924  124.1    60.1  1622
+2     0.1.0      90.48          228.0        911  124.4    57.8  1439
+2     0.2.0      96.48          205.1        874  124.5    57.5  1534
+3     0.1.0      90.03          227.9        907  124.6    60.2  1432
+3     0.2.0      96.08          205.0        871  124.3    60.1  1528
+
+Across the 4 chips (fewer than 5 chips: mean and median):
+
+0.1.0: T MAC/s 91.29 (median 90.26, range 89.75-94.88); M cycles/pass 227.9 (median 228.0, range 227.9-228.0); aiclk 920 (median 909, range 905-956) MHz; W 124.4 (median 124.4, range 124.1-124.6); ASIC C 58.6 (median 59.0, range 55.6-60.9)
+0.2.0: T MAC/s 97.68 (median 96.31, range 96.08-102.01); M cycles/pass 205.1 (median 205.1, range 205.0-205.1); aiclk 885 (median 873, range 871-924) MHz; W 124.4 (median 124.4, range 124.1-124.6); ASIC C 58.7 (median 58.8, range 57.0-60.1)
+
+Paired per chip, 0.2.0 / 0.1.0 - 1: T MAC/s mean +6.99 % (median +6.91 %, range +6.63 to +7.52 %); cycles per pass -10.04 %; core power +0.02 %.
+Energy per MAC on the core rail (mean W / mean T MAC/s): 0.1.0 1.362 pJ, 0.2.0 1.274 pJ (-6.5 %).
+
+Correctness in these runs: 1,368 of 1,368 shares accepted by the official verifier (device hash equal to the reference
+model for each), 139 of 139 control shares rejected (both the wrong-nonce and the perturbed-header proof), 166 of 166 completeness checks equal
+(0 missing, 0 extra hits). No hangs.

@@ -1,0 +1,30 @@
+Golden mode of this repository's tree, 2026-12-14 (UTC): every hash tile of each nonce through the full device path
+against the CPU reference model (golden/pearl_golden.py): jackpot words, hashes, coordinates, hit lists and hit hashes.
+"bad" counts hash tiles with a wrong jackpot or hash, summed over the nonces. The control corrupts B' on the host
+(PB_BMASK=-2) and must fail.
+
+Blackhole, one chip (P300c), 110 cores:
+
+run                         switches                                  shape            nonces  bad / hash tiles   hit lists equal
+0.2.0 defaults              FOLD 4, HO, DEFER, BSTG, ONERECT, W6      m 256, P 4       3       0 / 126,720        yes
+0.2.0 defaults              same                                      m 512, P 4       3       0 / 253,440        yes
+0.2.0 defaults              same                                      m 256, P 6       3       0 / 190,080        yes
+0.2.0 defaults              same                                      m 1024, P 8      2       0 / 675,840        yes
+0.2.0 defaults, odd P       same, W6 off (odd P)                      m 512, P 3       3       0 / 190,080        yes
+0.2.0 + TRISC1 hashing      + PB_T1H=2 PB_NBH=3                       m 512, P 4       3       0 / 253,440        yes
+0.1.0 (PB_KERNEL=0.1.0)     all off                                   m 256, P 4       3       0 / 126,720        yes
+0.1.0 (PB_KERNEL=0.1.0)     all off                                   m 512, P 3       3       0 / 190,080        yes
+control, 0.2.0              defaults + PB_BMASK=-2                    m 256, P 4       3       126,720 / 126,720  no (fails, as required)
+control, 0.1.0              all off + PB_BMASK=-2                     m 256, P 4       3       126,720 / 126,720  no (fails, as required)
+
+Wormhole, one L chip of an n300 (PEARL_N300_CHIP=L, Ethernet dispatch, 64 cores), tt-metal 36e13683; the 0.2.0 host
+code with the Wormhole kernel:
+
+switches                         m 256, P 4       m 512, P 4       m 512, P 3       control (m 256, P 4, PB_BMASK=-2)
+none (default kernel)            0 / 73,728       0 / 147,456      0 / 110,592      73,728 / 73,728 bad (fails)
+PB_HO=1                          0 / 73,728       0 / 147,456      0 / 110,592      73,728 / 73,728 bad (fails)
+PB_DEFER=1                       0 / 73,728       0 / 147,456      0 / 110,592      73,728 / 73,728 bad (fails)
+PB_BSTG=1                        0 / 73,728       0 / 147,456      0 / 110,592      73,728 / 73,728 bad (fails)
+PB_HO=1 PB_DEFER=1               0 / 73,728       0 / 147,456      0 / 110,592      73,728 / 73,728 bad (fails)
+PB_HO=1 PB_DEFER=1 PB_BSTG=1     0 / 73,728       0 / 147,456      0 / 110,592      73,728 / 73,728 bad (fails)
+(3 nonces each; hit lists equal in every exact run)
