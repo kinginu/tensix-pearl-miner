@@ -68,18 +68,19 @@ chip_env() {
     local e
     if [ "$ARCH" = blackhole ]; then
         export TT_VISIBLE_DEVICES=$1 TT_DEV=0
+        unset PEARL_NCORES_SRC   # a PEARL_NCORES of the user stays an expectation
         return
     fi
     export TT_VISIBLE_DEVICES=$1 TT_DEV=0
-    unset PEARL_MESH PB_PSPLIT PEARL_NCORES
+    unset PEARL_MESH PB_PSPLIT PEARL_NCORES PEARL_NCORES_SRC
     case "$(card_type "$(chip_devs "$1")")" in
     n150*) ;;
     *)
         # PEARL_N300_CHIP=L or R: only that chip of the board (measurements; the other chip stays idle)
         case "${PEARL_N300_CHIP:-}" in
-        L) export TT_DEV=0 PEARL_NCORES=64 ;;
-        R) export TT_DEV=1 PEARL_NCORES=64 ;;
-        *) export PEARL_MESH=1x2 PEARL_NCORES=128 ;;
+        L) export TT_DEV=0 PEARL_NCORES=64 PEARL_NCORES_SRC=env ;;
+        R) export TT_DEV=1 PEARL_NCORES=64 PEARL_NCORES_SRC=env ;;
+        *) export PEARL_MESH=1x2 PEARL_NCORES=128 PEARL_NCORES_SRC=env ;;
         esac ;;
     esac
     for e in ${PEARL_PSPLIT:-}; do

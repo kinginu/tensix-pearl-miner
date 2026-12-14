@@ -88,6 +88,36 @@ std::map<std::pair<uint32_t, uint32_t>, int> soc_cores(std::string& path) {
     return out;
 }
 
+// PB_GRID_NX / PB_GRID_NY, if set, must be positive integers (digits only); false and a message otherwise.
+bool grid_env_ok() {
+    for (const char* v : {"PB_GRID_NX", "PB_GRID_NY"}) {
+        const char* e = std::getenv(v);
+        if (!e) continue;
+        bool ok = *e != 0;
+        for (const char* q = e; *q; q++) ok = ok && isdigit((unsigned char)*q);
+        if (!ok || atoi(e) < 1) {
+            fprintf(stderr, "pb_open: %s must be a positive integer (a number of worker columns / rows), not '%s'\n", v, e);
+            return false;
+        }
+    }
+    return true;
+}
+
+// PB_RAMP_MS: digits with an optional fraction (the grammar of mine.sh and pbcommon.parse_ramp_ms); unset = 0, -1 if invalid.
+double ramp_ms_env() {
+    const char* e = std::getenv("PB_RAMP_MS");
+    if (!e || !*e) return 0;
+    const char* q = e;
+    size_t d = 0;
+    while (isdigit((unsigned char)*q)) { q++; d++; }
+    if (*q == '.') {
+        size_t f = 0;
+        for (q++; isdigit((unsigned char)*q); q++) f++;
+        if (!f) return -1;
+    }
+    return d && !*q ? atof(e) : -1;
+}
+
 // Kernel switches (environment, see blackhole/README.md). An unset switch takes its default, which is the v0.2.0
 // kernel; PB_KERNEL=0.1.0 makes the default of every switch 0, the v0.1.0 kernel.
 struct Switches {
@@ -152,6 +182,12 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     const uint32_t t1any = std::max(w.t1h, w.t1hn);
     if (t1any && w.fold < 3) return -5;   // TRISC1 hashing paces itself by the row-chunk MOP
     if (c.m % 64 || c.PF + 1 >= c.D || (c.Kt / KB) % c.G || c.APT % (4 * c.G) || c.Kt % c.APT || c.Kt % c.KGT) return -2;
+    if (!grid_env_ok()) return -10;
+    const double ramp_ms = ramp_ms_env();
+    if (ramp_ms < 0) {
+        fprintf(stderr, "pb_open: PB_RAMP_MS must be a non-negative number of milliseconds, not '%s'\n", std::getenv("PB_RAMP_MS"));
+        return -5;
+    }
     int dev_id = 0;
     if (const char* e = std::getenv("TT_DEV")) dev_id = atoi(e);
     // PB_DISPATCH_ETH=1: dispatch on Ethernet cores, so the Tensix column tt-metal keeps for dispatch becomes workers
@@ -170,7 +206,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     // PB_GRID_NX / PB_GRID_NY: optional smaller grid (power-limit experiments); default is the full worker grid
     auto lim = [](const char* v, uint32_t full) { const char* e = std::getenv(v); return e ? std::min<uint32_t>(full, atoi(e)) : full; };
     const uint32_t NX = lim("PB_GRID_NX", grid.x), NY = lim("PB_GRID_NY", grid.y), n_cores = NX * NY;
-    if (NX < 1 || NY < 1) return fail(-3);
+    if (NX < 1 || NY < 1) return fail(-10);
     S->NX = NX; S->NY = NY; S->ncores = n_cores;
     const uint32_t N = n_cores * c.CT * 32 * c.P, Nt = N / 32, NG = Nt / c.CT, NPG = c.Kt / c.KGT, PB = c.KGT * c.CT * BB;
     S->N = N;
@@ -224,6 +260,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
                        : "one rectangle per run of columns (merged rectangle not used: " + bad + ")";
     }
     info[7] = (eth ? 1u : 0u) | (one ? 2u : 0u);
+    if (runs.size() > 1) w.onerect = one ? 1 : 0;   // pb_switches reports the rectangles in effect
     {
         std::string cols;
         for (auto& r : runs) cols += (cols.empty() ? "" : ",") + std::to_string(r.first) + ".." + std::to_string(r.second);
@@ -247,7 +284,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     // PB_BBUF2=1: a second B' buffer, so the next job's B' can be uploaded on CQ1 while the last passes still run
     S->nb = std::getenv("PB_BBUF2") && atoi(std::getenv("PB_BBUF2")) ? 2 : 1;
     // PB_RAMP_MS > 0: staged start (the host sets a per-pass row step in a second parameter page, kernels/reader.cpp)
-    S->ramp = std::getenv("PB_RAMP_MS") && atof(std::getenv("PB_RAMP_MS")) > 0;
+    S->ramp = ramp_ms > 0;
     const uint32_t QB = S->ramp ? 128 : 64;
     // DRAM: B' grows with the core count; check the buffers fit the free space of a bank before allocating them
     {
@@ -259,7 +296,8 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         const uint64_t need = S->nb * b_bank + rest, have = mesh->allocator()->get_statistics(BufferType::DRAM).largest_free_block_bytes;
         if (need > have) {
             const uint64_t per_panel = S->nb * b_bank / c.P;
-            const uint64_t pmax = have > rest && per_panel ? (have - rest) / per_panel : 0;
+            uint64_t pmax = have > rest && per_panel ? (have - rest) / per_panel : 0;
+            if (w.w6) pmax &= ~1ull;   // W6 runs only an even panel count
             fprintf(stderr, "pb_open: the buffers need %.2f GB per DRAM bank (%u banks), %.2f GB are free: at most %llu panels fit at %u cores\n",
                     need / 1e9, nbank, have / 1e9, (unsigned long long)pmax, n_cores);
             return fail(-8);

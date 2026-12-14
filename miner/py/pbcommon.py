@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import struct
 import sys
 
@@ -37,13 +38,14 @@ if CHIP_TAG is not None:
 NONCE_SALT = [(b & 127) - 64 for b in bytes.fromhex(os.environ.get("PEARL_NONCE_SALT", ""))]
 assert len(NONCE_SALT) <= 16
 NONCE_LEN += len(NONCE_SALT)
-# Worker cores per process come from the opened device (the grid tt-metal reports). PEARL_NCORES, if set, is an
-# expectation that must match it (check_ncores).
-NCORES_EXPECTED = int(os.environ["PEARL_NCORES"]) if os.environ.get("PEARL_NCORES") else None
+# Worker cores come from the opened device. PEARL_NCORES set by the user (not "0", not exported by env.sh, which marks
+# its own value with PEARL_NCORES_SRC=env) is an expectation that must match it (check_ncores).
+_NC = os.environ.get("PEARL_NCORES", "")
+NCORES_EXPECTED = int(_NC) if _NC not in ("", "0") and os.environ.get("PEARL_NCORES_SRC") != "env" else None
 # Per-architecture device settings: chunks per A' transfer (Wormhole: 8, from its configuration sweep)
 DEV_DEFAULTS = {"blackhole": dict(G=4), "wormhole": dict(G=8)}[ARCH]
-# Default rate that sets the offline share bound: per core on Blackhole (the 137.4 T MAC/s burst rate of an 11 x 10
-# grid at 1350 MHz, per core), a fixed total on Wormhole
+# Default rate that sets the offline share bound: per core on Blackhole (the burst rate of the 11 x 10 grid at 1350 MHz
+# divided by its cores), a fixed total on Wormhole
 NOMINAL_TMACS_CORE = {"blackhole": 137.4 / 110, "wormhole": None}[ARCH]
 NOMINAL_TMACS_FIXED = 137.4
 CT = 3
@@ -72,7 +74,23 @@ def nominal_tmacs(ncores: int) -> float:
     return NOMINAL_TMACS_CORE * ncores if NOMINAL_TMACS_CORE else NOMINAL_TMACS_FIXED
 
 
-# pb_open return codes (blackhole/dev.cpp, wormhole/dev.cpp)
+# Exit code of the miners for a configuration error (core-count mismatch, invalid switch, buffers too large, dispatch
+# refused, ...): the supervisor disables the chip at once instead of restarting it
+EXIT_CONFIG = 6
+_RAMP_RE = re.compile(r"[0-9]+(\.[0-9]+)?")
+
+
+def parse_ramp_ms(v) -> float:
+    """PB_RAMP_MS / --ramp-ms: a non-negative decimal number of milliseconds (digits, optional fraction); unset = 0.
+    The same grammar as mine.sh and blackhole/dev.cpp. Raises ValueError otherwise."""
+    if v is None or str(v) == "":
+        return 0.0
+    if not _RAMP_RE.fullmatch(str(v)):
+        raise ValueError(f"PB_RAMP_MS / --ramp-ms must be a non-negative number of milliseconds (digits, optional fraction), not {v!r}")
+    return float(v)
+
+
+# pb_open return codes (blackhole/dev.cpp, wormhole/dev.cpp); all of them are configuration errors
 PB_OPEN_ERRORS = {
     -2: "shape not supported (m, ring, chunk or page parameters)",
     -3: "worker rows are not contiguous in NoC coordinates",
@@ -81,6 +99,8 @@ PB_OPEN_ERRORS = {
     -7: "PB_W6=1 needs an even panel count",
     -8: "the buffers do not fit in device DRAM (use fewer --panels)",
     -9: "tt-metal refused to open the device (see the message above)",
+    -10: "PB_GRID_NX / PB_GRID_NY must be positive integers",
+    -11: "PB_PSPLIT panels do not add up to chips x panels",
 }
 
 

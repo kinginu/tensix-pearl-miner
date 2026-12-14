@@ -1,7 +1,8 @@
 Blackhole worker grids, Ethernet dispatch and staged start, 2026-12-14 (UTC).
 
 One P300c chip (chip 2 of a QuietBox, the other three chips idle), firmware bundle 19.15.0.0, firmware limit 125 W per
-ASIC (core rail), tt-metal 159280f0 (a local branch of upstream tt-metal), this repository's tree.
+ASIC (core rail), tt-metal upstream b0eb80aa with one unrelated ttnn kernel fix (as in results/kernel-versions/blackhole.txt), this
+repository's tree.
 The device library takes the grid from tt-metal; the reduced grids are the first columns / rows of the 11 x 10 grid
 (PB_GRID_NX / PB_GRID_NY). "rect": the A' multicast per grid row, "one" = one rectangle over both worker runs (NoC
 columns 1..7 and 10..13, with the router column 8 and the DRAM column 9 between them, from tt-metal's soc
@@ -63,8 +64,8 @@ to the reference model for each), 11 of 11 control shares rejected, 13 of 13 com
 4. Staged start (PB_RAMP_MS)
 
 Golden mode with PB_RAMP_MS=500 (every golden pass starts after an idle gap, so each runs with the largest row
-step, one row at a time): 0.2.0 at 110 cores m 256 / m 128, 0.1.0 at 110 cores, 0.2.0 at 9 x 10: 3 / 3 nonces ok
-each, 0 tiles bad; PB_RAMP_MS=20000 at m 128 (two passes with a row step): 3 / 3 ok; the PB_BMASK=-2 control with
+step, one row's estimated work): 0.2.0 at 110 cores m 256 / m 128, 0.1.0 at 110 cores, 0.2.0 at 9 x 10: 3 / 3 nonces ok
+each, 0 tiles bad; PB_RAMP_MS=20000 at m 128 (all three passes with a row step): 3 / 3 ok; the PB_BMASK=-2 control with
 the ramp fails as it must.
 
 Offline mining, 3-minute runs on the same chip, 150 s idle before each; rate over the window after 60 s (the ramp
@@ -107,10 +108,23 @@ t (s)    no ramp      5 s ramp (run 2)   10 s ramp
 10.0      887 / 125    887 / 125         1025 / 148
 11.0      887 / 125    887 / 125          900 / 126
 
-Without the ramp the two warm-up passes and the first mining pass each switch the whole grid on at 1350 MHz; with
-it the warm-up passes run one row at a time (46-48 W) and later passes climb row by row. Within each pass of the
-ramp the load still climbs from one row to its peak in about one row's work (150 ms), which the telemetry cannot
-resolve, and the clock stays at 1350 MHz until the power limit acts, so the samples swing between about 60 and 170 W
-from pass to pass until the ramp ends. On this board the staged start therefore does not lower the rise or the peak
-that the firmware telemetry shows; what it changes is the size of the instantaneous step (one grid row instead of
-all cores), which only a faster measurement at the supply can show.
+Without the ramp the two warm-up passes and the first mining pass start at 1350 MHz with the whole grid; with it
+the warm-up passes drew 46-48 W, and from the first mining passes on the samples swing between about 60 and 170 W
+from pass to pass, at a clock that stays at or near 1350 MHz until the power limit acts, until the ramp ends. Load
+changes within a pass are below the telemetry's resolution. Conclusion: no reduction of the rise or the peak is
+visible at telemetry resolution; a benefit for supply load steps is unproven.
+Not measured: the cost of the ramps that restart after an idle gap of more than 2 s during pool mining (job
+switches with a slow setup).
+
+5. Pool smoke test at 110 workers
+
+One chip, default configuration, 15 minutes on a public pool through pearl-miner start / supervisor / pool_miner,
+stopped with pearl-miner stop: 7 shares submitted, 7 accepted, 0 rejected, 0 stale, 0 locally invalid; every share
+verified locally (device hash equal to the reference model), the wrong-nonce control rejected; 20 of 20 completeness
+checks equal; 95.2 T MAC/s effective over valid passes (30 jobs, 30 stale passes at job switches); miner exit code 0,
+device closed. The status screen showed 110 cores for the chip. PEARL_NCORES=120 set by hand on the same entry point
+(run_chip.sh, no pool client): the miner opened the device, printed the mismatch, closed the device and exited.
+After the configuration-error changes: a 5-minute run of the same kind, 3 shares submitted and accepted, 0 rejected,
+0 stale, 0 locally invalid, 7 of 7 completeness checks equal, 92.7 T MAC/s effective, exit code 0. PEARL_NCORES=120
+under the supervisor: the miner exited with code 6 two seconds after start (device closed), the supervisor disabled the
+chip at once with the message in the status screen and did not restart it.

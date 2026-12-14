@@ -13,9 +13,9 @@
 #   --chips "0 1"       chips to mine on (PEARL_CHIPS; default: every chip found). On Wormhole the numbers are boards:
 #                       one process drives both chips of an n300 board
 #   --dispatch-eth      Blackhole: tt-metal dispatch on Ethernet cores, so its Tensix dispatch column mines too
-#                       (PB_DISPATCH_ETH=1; one more worker column where tt-metal and the board allow it)
+#                       (PB_DISPATCH_ETH=1; refused by tt-metal on the P300c). Wormhole: already the default
 #   --ramp-ms MS        Blackhole: start the grid rows one after the other for MS milliseconds (PB_RAMP_MS; default
-#                       off), for power supplies that trip on the start-up load step
+#                       off). Experimental; an effect on supply load steps has not been shown
 #   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)
 #   --dry-run           detect, write the config and print every command without building or opening a device
 # Requires TT_METAL_HOME: a built tt-metal tree. Everything else is created on the first run.
@@ -94,6 +94,11 @@ if [ -z "$USER_ARCH" ]; then
     ARCH=$(detect_arch) || die "no supported Tenstorrent board found (is the tt-kmd driver loaded? ls /dev/tenstorrent)"
     export PEARL_ARCH=$ARCH
     LIB=$ROOT/$ARCH/build/libpbminer.so
+fi
+# --ramp-ms / PB_RAMP_MS: digits with an optional fraction (the grammar of miner/py/pbcommon.py), Blackhole only
+if [ -n "${PB_RAMP_MS:-}" ]; then
+    [[ "$PB_RAMP_MS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--ramp-ms / PB_RAMP_MS must be a non-negative number of milliseconds, not '$PB_RAMP_MS'"
+    [ "$ARCH" = blackhole ] || die "--ramp-ms / PB_RAMP_MS is a Blackhole option; the $ARCH device library has no staged start"
 fi
 FOUND=$(all_chips | paste -sd' ')
 CHIPS=${CHIPS:-$FOUND}
@@ -176,7 +181,8 @@ fi
 # 7. Self-check on one chip: once per code revision and architecture (about 5 minutes).
 REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 # the grid differs with the dispatch type, so each dispatch type gets its own self-check
-MARK="$ROOT/logs/selfcheck-ok-$ARCH-$REV$([ "$ARCH" = blackhole ] && [ "${PB_DISPATCH_ETH:-0}" != 0 ] && echo -eth)"
+ETH_MARK=""; [ "$ARCH" = blackhole ] && [ "${PB_DISPATCH_ETH:-0}" != 0 ] && ETH_MARK=-eth
+MARK="$ROOT/logs/selfcheck-ok-$ARCH-$REV$ETH_MARK"
 first=${CHIPS%% *}
 if [ "$SKIP_CHECK" = 1 ]; then
     say "self-check: skipped (--skip-selfcheck)"

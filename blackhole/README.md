@@ -17,26 +17,36 @@ Each chip is opened by its own process as a single-chip mesh.
 
 ## Worker grid
 
-The grid is whatever tt-metal reports for the chip (`compute_with_storage_grid_size()`); nothing in the device library, the kernels or the host side assumes a core count. The width of a pass is n = cores x 3 x 32 x panels, so a larger grid does more work per pass in about the same time. At open the library prints the layout it chose, for example `11 x 10 = 110 workers (device grid 11 x 10), Tensix dispatch, NoC columns 1..7,10..13, A' multicast: one rectangle per row over columns 1..13 (non-Tensix columns 8,9 between the runs)`; the same text is in the `start` and `config` records of the run logs. `PEARL_NCORES`, if set, must equal the device's count, otherwise the miner closes the device and stops with a message.
+The grid is whatever tt-metal reports for the chip (`compute_with_storage_grid_size()`); nothing in the device library, the kernels or the host side assumes a core count. The width of a pass is n = cores x 3 x 32 x panels. At open the library prints the layout it chose, for example `11 x 10 = 110 workers (device grid 11 x 10), Tensix dispatch, NoC columns 1..7,10..13, A' multicast: one rectangle per row over columns 1..13 (non-Tensix columns 8,9 between the runs)`; the same text is in the `start` and `config` records of the run logs. `PEARL_NCORES`, if set by the user (not 0), must equal the device's count; otherwise the miner closes the device and exits with code 6 (configuration error).
+
+**Tested** (one P300c chip; [results/grids/blackhole.txt](../results/grids/blackhole.txt)): 110 workers, and reduced grids made with `PB_GRID_NX` / `PB_GRID_NY` (10 x 10, 9 x 10, 8 x 10, 7 x 10, 11 x 7, 9 x 9) in golden mode. **Not run**: the other counts below, which are what tt-metal's core descriptors (`tt_metal/core_descriptors/blackhole_140_arch*.yaml`) give for other harvesting and dispatch settings.
 
 | board (Blackhole) | Tensix dispatch (default) | Ethernet dispatch (`PB_DISPATCH_ETH=1`) |
 |---|---|---|
-| 2 harvested columns (P300c) | 11 x 10 = 110 | 12 x 10 = 120 in tt-metal's core descriptor; refused by tt-metal on the P300c, see below |
-| 1 harvested column | 12 x 10 = 120 | 13 x 10 = 130 |
-| no harvested column | 13 x 10 = 130 | 14 x 10 = 140 |
+| 2 harvested columns (P300c) | 11 x 10 = 110, tested | 12 x 10 = 120 per the descriptor; tt-metal refuses to open the P300c this way, see below |
+| 1 harvested column | 12 x 10 = 120 per the descriptor, not run | 13 x 10 = 130 per the descriptor, not run |
+| no harvested column | 13 x 10 = 130 per the descriptor, not run | 14 x 10 = 140 per the descriptor, not run |
 
-Tested on 110 workers and on reduced grids made with `PB_GRID_NX` / `PB_GRID_NY` (10 x 10, 9 x 10, 8 x 10, 7 x 10, 11 x 7, 9 x 9; [results/grids/blackhole.txt](../results/grids/blackhole.txt)); 120, 130 and 140 follow the same code path and are untested.
+- **Dispatch** (`PB_DISPATCH_ETH=1`; accepted by `./mine.sh --dispatch-eth`, `miner.py --dispatch-eth` and `pool_miner.py --dispatch-eth`): asks tt-metal to run dispatch on Ethernet cores, so the Tensix column it otherwise keeps would become a worker column. With the tt-metal version tested, the P300c refuses it at open (`No core coordinate found at location: (0, 12, ETH, LOGICAL)`: the core descriptor lists 14 Ethernet dispatch cores, the chip has 12); the miner stops with that message (exit code 6). It has not opened a device here.
+- **Multicast rectangles**: each grid row's leader (logical x 0, the leftmost column) multicasts A' to its row. On the tested layouts the worker columns form at most two runs in NoC coordinates (the Tensix columns on both sides of the DRAM and router columns). With `PB_ONERECT=1` one rectangle covers both runs, but only if every column between them holds no Tensix core in tt-metal's soc descriptor (`tt_metal/soc_descriptors/blackhole_140_arch.yaml`, or the file in `PB_SOC_DESC`). Otherwise the library uses one rectangle per run, the switch string shows `PB_ONERECT=0`, and the reason is logged and stored in the run logs (`onerect_fallback`). The check compares against tt-metal's static descriptor; it cannot detect how a particular board's firmware treats multicast to the columns in between. The library accepts up to three rectangles per row, but no tested layout uses the third.
+- **DRAM**: B' grows with the core count (1.47 GB at 110 cores and 32 panels; 1.87 GB at 140 by the same formula). `pb_open` checks that the buffers fit the free DRAM before allocating them and otherwise stops with the number of panels that would fit.
+- **Smaller grid**: `PB_GRID_NX`, `PB_GRID_NY` (positive integers) take the first columns / rows of the grid, for power experiments and tests. The hashes stayed exact on every Blackhole grid tested; on Wormhole they are not re-tested by this change.
+- **Configuration errors** (exit code 6): a core-count mismatch, an invalid switch, `PB_GRID_NX` / `PB_GRID_NY` or `PB_RAMP_MS` value, buffers too large for DRAM, or a dispatch type tt-metal refuses. The supervisor disables the chip at once and shows the message in `./mine.sh status` instead of restarting it.
 
-- **Dispatch** (`PB_DISPATCH_ETH=1`, `./mine.sh --dispatch-eth`, `miner.py --dispatch-eth`): tt-metal's dispatch runs on Ethernet cores, so the Tensix column it otherwise keeps becomes a worker column. With the tt-metal version tested, the P300c refuses it at open (`No core coordinate found at location: (0, 12, ETH, LOGICAL)`: the core descriptor lists 14 Ethernet dispatch cores, the chip has 12); the miner then stops with that message and the default stays Tensix dispatch.
-- **Multicast rectangles**: each grid row's leader (logical x 0, the leftmost column) multicasts A' to its row. The worker columns form at most two runs in NoC coordinates (the Tensix columns on both sides of the DRAM and router columns). With `PB_ONERECT=1` one rectangle covers both runs, but only if every column between them holds no Tensix core in tt-metal's soc descriptor (`tt_metal/soc_descriptors/blackhole_140_arch.yaml`, or the file in `PB_SOC_DESC`); otherwise the library falls back to one rectangle per run and says why.
-- **DRAM**: B' grows with the core count (1.47 GB at 110 cores and 32 panels, 1.87 GB at 140). `pb_open` checks that the buffers fit the free DRAM before allocating them and otherwise stops with the number of panels that would fit.
-- **Smaller grid**: `PB_GRID_NX`, `PB_GRID_NY` take the first columns / rows of the grid (power experiments, tests). The hashes stay exact.
+## Staged start (experimental)
 
-## Staged start
+`PB_RAMP_MS=MS` (accepted by `./mine.sh --ramp-ms MS` and `--ramp-ms` of the miners; a non-negative number, default off; Blackhole only) delays the start of grid row y of a pass by y x step cycles, for MS milliseconds after the first pass and again after the chip was idle for more than 2 s. With T the time of one row's work, the host sets step = T (1 - f) / (f NY) at the elapsed fraction f of MS (at most T, and clamped so a pass stays within the 32-bit cycle counter). Only the start time of rows changes, not what they compute (golden-exact).
 
-`PB_RAMP_MS=MS` (`./mine.sh --ramp-ms MS`, `--ramp-ms` of the miners; default off) starts the grid rows of a pass one after the other instead of all at once, for MS milliseconds after the first pass (and again after the chip was idle for more than 2 s). Each row leader delays its row's A' stream by y x step cycles (row y). With T the time of one row's work, the host sets step = T (1 - f) / (f NY) at the elapsed fraction f of MS (at most T): one row at a time at first, all rows running together by f = 1/2, then the stagger shrinks to 0. Only the start time of rows changes, not what they compute (golden-exact).
+Measured on a P300c chip with the firmware's power telemetry, about 8 samples per second ([results/grids/blackhole.txt](../results/grids/blackhole.txt)):
 
-What it does and does not do, measured on a P300c chip with the firmware's power telemetry (about 8 samples per second; [results/grids/blackhole.txt](../results/grids/blackhole.txt)): during the ramp the load rises one grid row (a tenth of the chip) at a time, rows joining about 150 ms apart at first and less than 1 ms apart near the end, instead of all 110 cores within microseconds. At the telemetry's time scale it does not smooth the start: every pass still climbs from one row to its peak within about 150 ms, the largest rise between two samples stays at about 110 W (107 W without), and because the clock stays at 1350 MHz until the power limit acts, the peak sample is higher (171-173 W against 147-189 W without) and the chip reaches its steady 125 W after 6 s (5 s ramp) or 11 s (10 s ramp) instead of about 2 s. Whether it helps a supply that trips on the start-up step has to be checked on that supply.
+| run | largest rise between samples | peak sample | steady at 125 W after |
+|---|---:|---:|---:|
+| no ramp (two 3-minute runs) | 107 W | 147 W | 2.2 s |
+| no ramp (start of a 5-minute run) | 151 W | 189 W | 5.4 s |
+| `PB_RAMP_MS=5000` | 108 W | 171 W | 6.4 s |
+| `PB_RAMP_MS=10000` | 109 W | 173 W | 11.1 s |
+
+No reduction of the rise or the peak is visible at this resolution; the telemetry cannot show the load steps within a pass. Any benefit for a supply that trips on the start-up load step is unproven. The rate after the ramp is unchanged; the cost of ramps after idle gaps during pool mining was not measured.
 
 ## Kernel switches
 
@@ -64,5 +74,5 @@ The miner was developed on the P300c. On another Blackhole board, check in this 
 1. Look at the `layout:` line printed at start: worker count, dispatch, NoC columns, and which multicast rectangles were chosen.
 2. Run golden mode on one chip before mining: `miner/pearl-miner offline CHIP --mode golden --m 256 --panels 4` (the self-check of `./mine.sh` does this too). It must report `"ok": true` for every nonce.
 3. If golden mode fails or hangs, run it again with `PB_ONERECT=0` (one rectangle per run of columns, no reliance on the firmware's multicast opt-out); if that passes, mine with `PB_ONERECT=0` and report the board.
-4. If the supply trips when the chips start, try `--ramp-ms` (for example 5000; see "Staged start" for what it does and does not change), or start the chips one at a time (`--chips`).
+4. If the supply trips when the chips start: `--ramp-ms` exists, but it is experimental and its effect on supply load steps has not been shown ("Staged start").
 

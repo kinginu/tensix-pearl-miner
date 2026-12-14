@@ -133,3 +133,61 @@ def test_wormhole_unit_is_a_board(tmp_path, card, want):
     r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout == want
+
+
+@pytest.mark.parametrize("arch,chip_env,user,want", [
+    ("wormhole", True, None, "None"),        # env.sh's 128 for an n300 mesh is not an expectation (56-core runs still work)
+    ("wormhole", True, "120", "None"),       # chip_env replaces a user value on Wormhole, as in v0.2.0
+    ("wormhole", False, "56", "56"),         # set by the user for a direct miner.py run: checked
+    ("wormhole", False, "0", "None"),        # 0 means unset (wormhole/tools/clock_vs_grid.sh)
+    ("blackhole", True, "120", "120"),       # Blackhole: a user value survives chip_env and is checked
+    ("blackhole", True, None, "None"),
+])
+def test_pearl_ncores_expectation_only_when_set_by_the_user(tmp_path, arch, chip_env, user, want):
+    _fake_sysfs(tmp_path, "n300" if arch == "wormhole" else "p300c")
+    env_sh = os.path.join(os.path.dirname(HERE), "env.sh")
+    py = f"cd {PY} && {sys.executable} -c 'import pbcommon as p; print(p.NCORES_EXPECTED)'"
+    script = f". {env_sh}; " + ("chip_env 0; " if chip_env else "") + py
+    env = dict(os.environ, PEARL_ARCH=arch, PEARL_SYSFS=str(tmp_path))
+    env.pop("PEARL_NCORES", None)
+    env.pop("PEARL_NCORES_SRC", None)
+    if user is not None:
+        env["PEARL_NCORES"] = user
+    r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == want
+
+
+@pytest.mark.parametrize("v,ok", [("", 0.0), ("0", 0.0), ("5000", 5000.0), ("2.5", 2.5), ("5s", None), ("-1", None), ("1e3", None),
+                                  ("inf", None), (".5", None), ("5.", None), (" 5", None)])
+def test_ramp_ms_grammar(v, ok):
+    import pbcommon as pbc
+    if ok is None:
+        with pytest.raises(ValueError):
+            pbc.parse_ramp_ms(v)
+    else:
+        assert pbc.parse_ramp_ms(v) == ok
+
+
+def test_config_exit_code_is_shared():
+    import pbcommon as pbc
+    import supervisor
+    assert pbc.EXIT_CONFIG == supervisor.EXIT_CONFIG and pbc.EXIT_CONFIG not in (0, 1, 3, 5, 99, 124)
+
+
+@pytest.mark.parametrize("ramp,arch,good", [("5000", "blackhole", True), ("5s", "blackhole", False), ("-3", "blackhole", False),
+                                            ("100", "wormhole", False)])
+def test_mine_sh_checks_ramp_ms(tmp_path, ramp, arch, good):
+    """mine.sh --dry-run validates --ramp-ms (same grammar as Python) and rejects it on Wormhole."""
+    _fake_sysfs(tmp_path, "p300c" if arch == "blackhole" else "n300")
+    root = os.path.dirname(os.path.dirname(HERE))
+    env = dict(os.environ, PEARL_ARCH=arch, PEARL_SYSFS=str(tmp_path), TT_METAL_HOME=str(tmp_path), PEARL_LOGDIR=str(tmp_path / "logs"),
+               PEARL_POOL_CONFIG=str(tmp_path / "cfg.json"))
+    (tmp_path / "tt_metal").mkdir()
+    (tmp_path / "cfg.json").write_text('{"host": "pool.invalid", "port": 1, "worker": "w"}')
+    r = subprocess.run([os.path.join(root, "mine.sh"), "prl1plhatu8dj4x0p23ujlzjjczfkhjygn2cx2yg20e7zpsuw8yykzg5qg6z0xw", "--dry-run",
+                        "--skip-selfcheck", "--ramp-ms", ramp], env=env, capture_output=True, text=True)
+    if good:
+        assert r.returncode == 0, r.stderr
+    else:
+        assert r.returncode == 2 and "ramp-ms" in r.stderr

@@ -13,6 +13,8 @@ set -u
 . "$(dirname "$0")/env.sh"
 CFG=${PEARL_POOL_CONFIG:-$ROOT/miner/config.local.json}
 L=$PEARL_LOGDIR
+# the device switches `start` passes on to the miners; any other PB_* variable of the shell is not passed
+PB_PASS="PB_DISPATCH_ETH PB_RAMP_MS PB_KERNEL PB_FOLD PB_HO PB_DEFER PB_BSTG PB_ONERECT PB_W6 PB_T1H PB_T1HN PB_NBH PB_GRID_NX PB_GRID_NY PB_SOC_DESC"
 SESSION=${PEARL_TMUX_SESSION:-pearl-miner}
 cmd=${1:-help}; shift || true
 
@@ -37,10 +39,12 @@ start)
     done
     mkdir -p "$L"; rm -f "$L/SUPERVISOR_STOP"
     echo "$(date -u +%FT%TZ) start arch $ARCH rev $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) chips $CHIPS args $*" >> "$L/events.log"
-    # A running tmux server would start the session with its own environment: pass TT_*, PEARL_* and the device
-    # switches PB_* explicitly.
-    tenv=()
-    while IFS= read -r kv; do tenv+=(-e "$kv"); done < <(env | grep -E '^(TT_|PEARL_|PB_)[A-Za-z0-9_]*=')
+    # A running tmux server would start the session with its own environment: pass TT_*, PEARL_* and the documented
+    # device switches (blackhole/README.md, wormhole/README.md) explicitly.
+    tenv=() pbs=()
+    while IFS= read -r kv; do tenv+=(-e "$kv"); done < <(env | grep -E '^(TT_|PEARL_)[A-Za-z0-9_]*=')
+    for v in $PB_PASS; do [ -n "${!v+x}" ] && { tenv+=(-e "$v=${!v}"); pbs+=("$v=${!v}"); }; done
+    echo "device switches passed to the miners: ${pbs[*]:-none}"
     # shellcheck disable=SC2086
     tmux new-session -d -s "$SESSION" "${tenv[@]}" \
         "$(printf '%q ' "$PY" "$ROOT/miner/py/supervisor.py" --config "$CFG" --root "$ROOT" --python "$PY" --logdir "$L") --chips $CHIPS ${PEARL_SUP_ARGS:-} -- $*; echo supervisor exited; sleep 3600"

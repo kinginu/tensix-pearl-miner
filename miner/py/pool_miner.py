@@ -8,7 +8,7 @@ their hits are dropped by the pool client as stale (or sent under its --prev-* p
 a refresh at the same block height is followed only G s later. With --double-b the next B' is uploaded while the old
 passes drain. A share-target change on the same header only changes the device bound of the next passes.
 Exit codes: 0 stop file or --minutes reached, 3 the pool client halted, 5 the device refused a pass (counted as a
-failure), 124 a device hang (reset the pair first).
+failure), 6 a configuration error (the chip is disabled, see pbcommon.EXIT_CONFIG), 124 a device hang (reset the pair first).
 """
 
 from __future__ import annotations
@@ -180,7 +180,8 @@ def run_pool(dev, args, logdir):
     out.rec(dict(kind="config", chip=chip, m=args.m, n=dev.n, k=pc.K, dpl=pc.DPL, r=pc.R, panels=args.panels, ncores=dev.ncores,
                  nonce_len=pc.NONCE_LEN, nonce_salt=os.environ["PEARL_NONCE_SALT"], check_every=args.check_every,
                  tiles_pass=tiles_pass, aiclk_mhz=dev.mhz, a_threads=args.a_threads, b_threads=args.b_threads,
-                 version=pc.VERSION, switches=dev.switches, layout=dev.layout, ramp_ms=dev.ramp_ms))
+                 version=pc.VERSION, switches=dev.switches, layout=dev.layout, onerect_fallback=dev.onerect_fallback,
+                 ramp_ms=dev.ramp_ms))
     bbuf = None if args.share_b else np.zeros(pc.b_tiles_bytes(dev.n), np.uint8)
     bshare.cleanup()
     gen = core.Gen(dev, args.m, args.a_threads)
@@ -422,13 +423,14 @@ def main():
     ap.add_argument("--stop-file", default="")
     ap.add_argument("--logdir", required=True)
     ap.add_argument("--lib", default=pc.DEFAULT_LIB)
-    ap.add_argument("--dispatch-eth", action="store_true", help="dispatch on Ethernet cores (sets PB_DISPATCH_ETH=1)")
-    ap.add_argument("--ramp-ms", type=float, default=None, help="staged start over this many ms (sets PB_RAMP_MS)")
+    ap.add_argument("--dispatch-eth", action="store_true",
+                    help="dispatch on Ethernet cores (sets PB_DISPATCH_ETH=1; on Wormhole that is already the default of the scripts)")
+    ap.add_argument("--ramp-ms", default=None, help="Blackhole: staged start for this many ms (sets PB_RAMP_MS; experimental)")
     args = ap.parse_args()
     if args.dispatch_eth:
         os.environ["PB_DISPATCH_ETH"] = "1"
     if args.ramp_ms is not None:
-        os.environ["PB_RAMP_MS"] = str(args.ramp_ms)
+        os.environ["PB_RAMP_MS"] = args.ramp_ms   # checked by Device before the device is opened
     os.makedirs(args.logdir, exist_ok=True)
     core.EVENTS = os.path.join(args.logdir, "events.log")
     pace = min(64, (args.m // 64) * 2 // (128 // pc.KGT))
@@ -442,7 +444,8 @@ def main():
     dev.lib.pb_upload_b_async.argtypes = [ctypes.c_int, ctypes.c_void_p]
     dev.lib.pb_set_b.argtypes = [ctypes.c_int]
     if args.double_b and dev.lib.pb_num_b() != 2:
-        raise RuntimeError("the library did not create two B' buffers")
+        dev.lib.pb_close()
+        core.config_exit("--double-b: the library did not create two B' buffers")
     core.log_event(f"device open: chip {pc.CHIP_TAG}, {dev.ncores} cores, aiclk {dev.mhz:.0f} MHz, n {dev.n}, {time.time() - t0:.1f} s; {dev.layout}"
                    + (f"; staged start over {dev.ramp_ms:.0f} ms" if dev.ramp_ms > 0 else ""))
     rc = run_pool(dev, args, args.logdir)

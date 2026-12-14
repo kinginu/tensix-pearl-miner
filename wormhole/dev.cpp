@@ -51,6 +51,21 @@ State* S = nullptr;
 
 uint32_t hit_page(uint32_t maxhits) { return (4 * (1 + 10 * maxhits) + 63) / 64 * 64; }
 
+// PB_GRID_NX / PB_GRID_NY, if set, must be positive integers (digits only); false and a message otherwise.
+bool grid_env_ok() {
+    for (const char* v : {"PB_GRID_NX", "PB_GRID_NY"}) {
+        const char* e = std::getenv(v);
+        if (!e) continue;
+        bool ok = *e != 0;
+        for (const char* q = e; *q; q++) ok = ok && isdigit((unsigned char)*q);
+        if (!ok || atoi(e) < 1) {
+            fprintf(stderr, "pb_open: %s must be a positive integer (a number of worker columns / rows), not '%s'\n", v, e);
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 extern "C" {
@@ -83,6 +98,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     for (const char* v : {"PB_KERNEL", "PB_FOLD", "PB_W6", "PB_ONERECT"})
         if (std::getenv(v)) fprintf(stderr, "pb_open: %s is a Blackhole kernel switch; ignored on Wormhole\n", v);
     if (c.m % 64 || c.PF + 1 >= c.D || (c.Kt / KB) % c.G || c.APT % (4 * c.G) || c.Kt % c.APT || c.Kt % c.KGT) return -2;
+    if (!grid_env_ok()) return -10;
     int dev_id = 0;
     if (const char* e = std::getenv("TT_DEV")) dev_id = atoi(e);
     // PB_DISPATCH_ETH=1: dispatch on Ethernet cores (needed for the R chip, whose tunnel otherwise wants Tensix dispatch
@@ -112,7 +128,11 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     if (const char* e = std::getenv("PB_PSPLIT")) {
         uint32_t sum = 0, i = 0;
         for (const char* q = e; *q && i < nchips; i++) { S->pc[i] = atoi(q); sum += S->pc[i]; q = strchr(q, ','); if (!q) break; q++; }
-        if (sum != nchips * c.P) return -5;
+        if (sum != nchips * c.P) {
+            fprintf(stderr, "pb_open: PB_PSPLIT '%s' must give %u panels in total (%u chips x %u)\n", e, nchips * c.P, nchips, c.P);
+            S->mesh->close();
+            return -11;
+        }
     }
     S->p0.assign(nchips, 0);
     for (uint32_t i = 1; i < nchips; i++) S->p0[i] = S->p0[i - 1] + S->pc[i - 1];

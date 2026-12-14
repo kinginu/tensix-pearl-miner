@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Supervisor for continuous pool mining: one pool client plus one miner process per chip.
 
-- Restarts a chip miner after a clean exit. Blackhole: chips 2i and 2i+1 are one P300 board; on a hang (rc 124 or a
+- Restarts a chip miner after a clean exit; a configuration error (exit code 6) disables the chip at once, with the
+  miner's message in the status. Blackhole: chips 2i and 2i+1 are one P300 board; on a hang (rc 124 or a
   stalled heartbeat) it stops the board partner cleanly, resets only that board with tt-smi (at most once per board per
   hour) and restarts both. Wormhole: the unit is a board (one process drives both chips of an n300 as a 1 x 2 mesh); on
   a hang it stops every board and then resets all of them, because a single-board reset on a 4-board host left that
@@ -38,6 +39,7 @@ TT_SMI = os.environ.get("PEARL_TT_SMI", "tt-smi")
 SYSFS = os.environ.get("PEARL_SYSFS", "/sys/class/tenstorrent")
 SYS = SYSFS + "/tenstorrent!{}"
 ARCH = os.environ.get("PEARL_ARCH", "blackhole")
+EXIT_CONFIG = 6   # a miner's configuration error (pbcommon.EXIT_CONFIG): the chip is disabled, not restarted
 
 
 def devs():
@@ -254,6 +256,14 @@ class Supervisor:
             ch.state, ch.t_stop_req = "STOPPING", time.time()
             self.say(f"chip {ch.c}: stop requested ({why})")
 
+    def config_error(self, c) -> str:
+        """The miner's last CONFIG ERROR line from its event log, or a pointer to its log."""
+        try:
+            lines = [x.split("CONFIG ERROR: ", 1)[1].strip() for x in open(os.path.join(self.chip_dir(c), "events.log")) if "CONFIG ERROR: " in x]
+        except OSError:
+            lines = []
+        return lines[-1][:300] if lines else f"see {self.chip_dir(c)}"
+
     def heartbeat_age(self, ch: Chip):
         try:
             return time.time() - json.load(open(os.path.join(self.chip_dir(ch.c), "heartbeat.json")))["t"]
@@ -271,6 +281,10 @@ class Supervisor:
             return
         if rc == 0 or rc == 3 or ch.state == "STOPPING":
             ch.state, ch.t_next = "IDLE", time.time() + 10
+            return
+        if rc == EXIT_CONFIG:
+            ch.state, ch.note = "DISABLED", "configuration error: " + self.config_error(ch.c)
+            self.say(f"chip {ch.c}: DISABLED, {ch.note}")
             return
         ch.fails = [t for t in ch.fails if t > time.time() - 3600] + [time.time()]
         if len(ch.fails) >= 5:

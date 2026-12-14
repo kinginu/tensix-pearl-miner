@@ -55,11 +55,18 @@ class Device:
         for f in ("pb_open", "pb_upload_b", "pb_submit", "pb_collect", "pb_read_verify", "pb_close", "pb_selftest_bfp8", "pb_fill_verify"):
             getattr(L, f).restype = ctypes.c_int
         self.cfg = cfg
+        # PB_RAMP_MS: staged start (ramp_step); parsed and checked before the device is opened
+        try:
+            self.ramp_ms = pc.parse_ramp_ms(os.environ.get("PB_RAMP_MS"))
+        except ValueError as e:
+            config_exit(str(e))
+        if self.ramp_ms > 0 and not hasattr(L, "pb_set_ramp"):
+            config_exit(f"PB_RAMP_MS / --ramp-ms: the {pc.ARCH} device library has no staged start")
         arr = np.array([cfg[k] for k in ("m", "P", "D", "PF", "G", "APT", "RPS", "KGT", "MAXHITS", "VSTRIDE", "NOREL", "LBH", "PACE")], np.uint32)
         info = np.zeros(8, np.uint32)
         rc = L.pb_open(pc.ptr(arr), pc.KERNEL_DIR.encode(), pc.ptr(info))
-        if rc:
-            raise RuntimeError(f"pb_open failed {rc}: {pc.PB_OPEN_ERRORS.get(rc, 'see the message above')}")
+        if rc:   # pb_open closes the device itself on every error return
+            config_exit(f"pb_open failed {rc}: {pc.PB_OPEN_ERRORS.get(rc, 'see the message above')}")
         self.ncores, self.nx, self.ny, self.n, self.mhz, self.dram_mb = int(info[0]), int(info[1]), int(info[2]), int(info[3]), info[4] / 1000, int(info[5])
         self.nchips = max(1, int(info[6]))   # the Wormhole library can drive a mesh of chips in one process
         self.ncores_chip = self.ncores
@@ -71,18 +78,12 @@ class Device:
             L.pb_layout(buf, 512)
             self.layout = buf.value.decode()
         err = pc.check_ncores(self.ncores, self.layout)
+        if not err and self.n != pc.n_for_panels(cfg["P"], self.ncores):
+            err = f"n {self.n} is not {self.ncores} cores x {pc.CT * 32} x {cfg['P']} panels"
         if err:
             L.pb_close()
-            raise SystemExit(f"device opened and closed again: {err}")
-        if self.n != pc.n_for_panels(cfg["P"], self.ncores):
-            L.pb_close()
-            raise SystemExit(f"device opened and closed again: n {self.n} is not {self.ncores} cores x {pc.CT * 32} x {cfg['P']} panels")
-        # PB_RAMP_MS: staged start, rows brought into load one by one over that time (ramp_step)
-        self.ramp_ms = float(os.environ.get("PB_RAMP_MS") or 0)
+            config_exit(f"device opened and closed again: {err}")
         if self.ramp_ms > 0:
-            if not hasattr(L, "pb_set_ramp"):
-                L.pb_close()
-                raise SystemExit("PB_RAMP_MS is set but this device library has no staged start")
             L.pb_set_ramp.argtypes = [U32]
             L.pb_set_ramp.restype = ctypes.c_int
         self.ramp_t0 = None
@@ -90,6 +91,7 @@ class Device:
         # one grid row's work per pass in wall-clock cycles: a first estimate of ~33 cycles per tile-matmul, then measured
         self.ramp_row = 33.0 * (cfg["m"] // 32) * 128 * pc.CT * cfg["P"]
         self.ramp_log = []
+        self.ramp_clamped = False
         self.inflight, self.t_idle = 0, None   # passes queued, and when the device last ran out of them
         self.has_tel = hasattr(L, "pb_tel")         # firmware telemetry through the library (Wormhole only)
         if self.has_tel:
@@ -101,6 +103,10 @@ class Device:
             L.pb_switches.argtypes = [ctypes.c_char_p, U32]
             L.pb_switches(buf, 256)
             self.switches = buf.value.decode()
+        # PB_ONERECT=1 requested but the self-check chose one rectangle per run (blackhole/dev.cpp): the reason, else ""
+        self.onerect_fallback = self.layout.split("merged rectangle not used: ", 1)[1].rstrip(")") if "merged rectangle not used: " in self.layout else ""
+        if self.onerect_fallback:
+            log_event(f"WARNING: one multicast rectangle per run of columns instead of one per row: {self.onerect_fallback}")
         self.hits = [np.zeros(2 * self.ncores * self.hp // 4, np.uint32) for _ in range(2)]
         self.prof = [np.zeros(2 * self.ncores * 16, np.uint32) for _ in range(2)]
 
@@ -126,7 +132,23 @@ class Device:
         if f >= 1:
             return 0
         f = max(f, 1e-6)
-        return int(min(self.ramp_row, self.ramp_row * (1 - f) / (f * self.ny)))
+        s = min(self.ramp_row, self.ramp_row * (1 - f) / (f * self.ny))
+        # the pass must stay below RAMP_CLOCK_LIMIT wall-clock cycles, or its profile (32-bit differences) is ambiguous
+        smax = (RAMP_CLOCK_LIMIT - self.ramp_row) / (self.ny - 1)
+        if smax <= 0:
+            self.ramp_off(f"one row's work ({self.ramp_row:.0f} cycles) leaves no room for a stagger in a 32-bit pass time")
+            return 0
+        if s > smax:
+            if not self.ramp_clamped:
+                log_event(f"staged start: row step {s:.0f} cycles clamped to {smax:.0f} (32-bit pass time)")
+                self.ramp_clamped = True
+            s = smax
+        return int(s)
+
+    def ramp_off(self, why: str):
+        log_event(f"staged start disabled: {why}")
+        self.ramp_ms = 0
+        self.lib.pb_set_ramp(0)
 
     def submit(self, slot, a_tiles, key: bytes, bound: int) -> float:
         if self.ramp_ms > 0:
@@ -158,9 +180,13 @@ class Device:
         if self.inflight == 0:
             self.t_idle = time.time()
         prof = self.parse_prof(slot)
-        if self.ramp_used[slot]:
-            # measured row work: the pass less the stagger of its last row
-            self.ramp_row = max(1.0, prof["dev_us"] * self.mhz - (self.ny - 1) * self.ramp_used[slot])
+        if self.ramp_used[slot] and self.ramp_ms > 0:
+            # measured row work: the pass less the stagger of its last row; not positive means a wrapped clock
+            row = prof["dev_us"] * self.mhz - (self.ny - 1) * self.ramp_used[slot]
+            if row <= 0:
+                self.ramp_off(f"pass time {prof['dev_us'] * self.mhz:.0f} cycles is shorter than its stagger (wrapped clock)")
+            else:
+                self.ramp_row = row
         return float(t[0]), self.parse_hits(slot), prof
 
     def parse_hits(self, slot):
@@ -215,6 +241,16 @@ def log_event(msg: str):
     if EVENTS:
         with open(EVENTS, "a") as f:
             f.write(line + "\n")
+
+
+def config_exit(why: str):
+    """A configuration error: the device is closed or was never opened; exit code EXIT_CONFIG disables the chip."""
+    log_event(f"CONFIG ERROR: {why}")
+    stop_children()
+    sys.exit(pc.EXIT_CONFIG)
+
+
+RAMP_CLOCK_LIMIT = 1 << 31   # wall-clock cycles
 
 
 def hang_exit(why: str):
@@ -362,7 +398,8 @@ def run_mine(dev: Device, args, out, logdir):
                               loose_bound=hex(loose_bound), check_every=args.check_every, job_seconds=args.job_seconds,
                               minutes=args.minutes, macs_pass=macs_pass, tiles_pass=tiles_pass, aiclk_mhz=dev.mhz,
                               a_threads=args.a_threads, b_threads=args.b_threads, version=pc.VERSION, switches=dev.switches,
-                              layout=dev.layout, nominal_tmacs=args.nominal_tmacs, ramp_ms=dev.ramp_ms)) + "\n")
+                              layout=dev.layout, onerect_fallback=dev.onerect_fallback, nominal_tmacs=args.nominal_tmacs,
+                              ramp_ms=dev.ramp_ms)) + "\n")
     bbuf = np.zeros(pc.b_tiles_bytes(dev.n), np.uint8)
     gen = Gen(dev, args.m, args.a_threads)
     rng = np.random.default_rng(args.run_seed)
@@ -508,13 +545,14 @@ def main():
     ap.add_argument("--logdir", default=os.path.join(pc.ROOT, "logs", "offline"))
     ap.add_argument("--tag", default="run")
     ap.add_argument("--lib", default=pc.DEFAULT_LIB)
-    ap.add_argument("--dispatch-eth", action="store_true", help="dispatch on Ethernet cores (sets PB_DISPATCH_ETH=1)")
-    ap.add_argument("--ramp-ms", type=float, default=None, help="staged start over this many ms (sets PB_RAMP_MS)")
+    ap.add_argument("--dispatch-eth", action="store_true",
+                    help="dispatch on Ethernet cores (sets PB_DISPATCH_ETH=1; on Wormhole that is already the default of the scripts)")
+    ap.add_argument("--ramp-ms", default=None, help="Blackhole: staged start for this many ms (sets PB_RAMP_MS; experimental)")
     args = ap.parse_args()
     if args.dispatch_eth:
         os.environ["PB_DISPATCH_ETH"] = "1"
     if args.ramp_ms is not None:
-        os.environ["PB_RAMP_MS"] = str(args.ramp_ms)
+        os.environ["PB_RAMP_MS"] = args.ramp_ms   # checked by Device before the device is opened
     os.makedirs(args.logdir, exist_ok=True)
     EVENTS = os.path.join(args.logdir, "events.log")
     if args.mode == "selftest":
@@ -537,7 +575,8 @@ def main():
     if args.nominal_tmacs is None:
         args.nominal_tmacs = args.nominal_tmacs_core * dev.ncores if args.nominal_tmacs_core else pc.nominal_tmacs(dev.ncores)
     out = open(os.path.join(args.logdir, f"{args.tag}.jsonl"), "a", buffering=1)
-    out.write(json.dumps(dict(kind="start", mode=args.mode, version=pc.VERSION, switches=dev.switches, layout=dev.layout, ncores=dev.ncores,
+    out.write(json.dumps(dict(kind="start", mode=args.mode, version=pc.VERSION, switches=dev.switches, layout=dev.layout,
+                              onerect_fallback=dev.onerect_fallback, ncores=dev.ncores,
                               ramp_ms=dev.ramp_ms, argv=sys.argv, t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))) + "\n")
     rc = 0
     if args.mode == "golden":
