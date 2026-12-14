@@ -197,18 +197,20 @@ int pb_gen_b(const uint8_t* seed, uint32_t n, uint32_t dpl, uint32_t r, uint32_t
              int8_t* out_i8, int nth) {
     const uint32_t Kt = dpl / 32;
     if (n % (32 * ct) || dpl % 32 || Kt % kgt || r % 32 || r > 1024) return -1;
-    if (r == 128 && !out_i8 && !std::getenv("PB_GEN_REF")) return pb_gen_b_fast(seed, n, dpl, r, ct, kgt, out, nth);
+    if (r == 128 && !out_i8 && !std::getenv("PB_GEN_REF") && !std::getenv("PB_BMASK")) return pb_gen_b_fast(seed, n, dpl, r, ct, kgt, out, nth);
     uint32_t key[8];
     load_key(seed, key);
     std::vector<uint16_t> f, s;
     pairs(key, 'B', dpl, r, f, s);
     const uint32_t Nt = n / 32;
+    // PB_BMASK (negative control only, wrong hashes): AND every E_B value with this mask; a golden check must then fail
+    const int8_t bmask = std::getenv("PB_BMASK") ? (int8_t)atoi(std::getenv("PB_BMASK")) : (int8_t)-1;
     parallel(Nt, nth, [&](uint32_t nt) {
         std::vector<int8_t> br(r), colmaj((size_t)32 * dpl), blk((size_t)dpl * 32);
         for (uint32_t jj = 0; jj < 32; jj++) {
             uniform_row(key, 'B', nt * 32 + jj, r, br.data());
             int8_t* c = colmaj.data() + (size_t)jj * dpl;
-            for (uint32_t l = 0; l < dpl; l++) c[l] = (int8_t)(br[f[l]] - br[s[l]]);
+            for (uint32_t l = 0; l < dpl; l++) c[l] = (int8_t)((br[f[l]] - br[s[l]]) & bmask);
         }
         for (uint32_t l = 0; l < dpl; l++)   // transpose to dpl x 32
             for (uint32_t jj = 0; jj < 32; jj++) blk[(size_t)l * 32 + jj] = colmaj[(size_t)jj * dpl + l];
@@ -233,6 +235,8 @@ int pb_gen_b_fast(const uint8_t* seed, uint32_t n, uint32_t dpl, uint32_t r, uin
     std::vector<uint16_t> f, s;
     pairs(key, 'B', dpl, r, f, s);
     const uint32_t Nt = n / 32;
+    // PB_BMASK (negative control only, wrong hashes): AND every E_B value with this mask; a golden check must then fail
+    const int8_t bmask = std::getenv("PB_BMASK") ? (int8_t)atoi(std::getenv("PB_BMASK")) : (int8_t)-1;
     parallel(Nt, nth, [&](uint32_t nt) {
         alignas(64) uint8_t blk[128][32];      // 32 rows x 4 blocks of 32 bytes, block index = jj * 4 + b
         alignas(64) int8_t ut[128][32];        // ut[k][jj] = uniform value k of row jj

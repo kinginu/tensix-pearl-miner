@@ -68,6 +68,12 @@ class Device:
         if self.has_tel:
             L.pb_tel.argtypes = [P]
         self.hp = L.pb_hit_page_bytes()
+        self.switches = ""   # kernel switches in effect (Blackhole library; see blackhole/README.md)
+        if hasattr(L, "pb_switches"):
+            buf = ctypes.create_string_buffer(256)
+            L.pb_switches.argtypes = [ctypes.c_char_p, U32]
+            L.pb_switches(buf, 256)
+            self.switches = buf.value.decode()
         self.hits = [np.zeros(2 * self.ncores * self.hp // 4, np.uint32) for _ in range(2)]
         self.prof = [np.zeros(2 * self.ncores * 16, np.uint32) for _ in range(2)]
 
@@ -86,7 +92,12 @@ class Device:
         par[:8] = np.frombuffer(key, "<u4")
         par[8:] = u256_words(bound)
         t = np.zeros(2)
-        self.lib.pb_submit(slot, pc.ptr(a_tiles), pc.ptr(par), pc.ptr(t))
+        rc = self.lib.pb_submit(slot, pc.ptr(a_tiles), pc.ptr(par), pc.ptr(t))
+        if rc:   # refused before anything was dispatched (e.g. the CB region check): close cleanly
+            # exit code 5, not 3: the supervisor reads 3 as a pool halt and would restart without counting a failure
+            log_event(f"pb_submit rc {rc}: closing the device")
+            self.lib.pb_close()
+            sys.exit(5)
         return float(t[0])
 
     def collect(self, slot, timeout_s):
@@ -180,7 +191,7 @@ def make_job(dev: Device, args, jidx: int, bbuf, keep_i8=False):
 
 
 def run_golden(dev: Device, args, out):
-    """Every hash tile vs pearl_golden.run, two nonces (both slots), loose bound so the hit lists are non-trivial."""
+    """Every hash tile vs pearl_golden.run, --nonces nonces (both slots), loose bound so the hit lists are non-trivial."""
     bbuf = np.zeros(pc.b_tiles_bytes(dev.n), np.uint8)
     job, _, js = make_job(dev, args, 0, bbuf)
     gen = Gen(dev, args.m, args.a_threads)
@@ -189,7 +200,7 @@ def run_golden(dev: Device, args, out):
     nbits = pc.pg.nbits_bracketing(int(args.loose_frac * (1 << 256)), pg.difficulty_factor(pc.CFG))[0]
     bound = pg.hit_bound(nbits, pc.CFG)
     ok_all = True
-    for i, ctr in enumerate([args.nonce0, args.nonce0 + 1, args.nonce0 + 2]):
+    for i, ctr in enumerate(range(args.nonce0, args.nonce0 + args.nonces)):
         slot = i % 2
         dev.lib.pb_fill_verify(0xDEADBEEF)
         gen.start(job, ctr, slot)
@@ -278,7 +289,7 @@ def run_mine(dev: Device, args, out, logdir):
                               share_nbits=hex(share_nbits), share_bound=hex(share_bound), p_share_tile=(share_bound + 1) / 2 ** 256,
                               loose_bound=hex(loose_bound), check_every=args.check_every, job_seconds=args.job_seconds,
                               minutes=args.minutes, macs_pass=macs_pass, tiles_pass=tiles_pass, aiclk_mhz=dev.mhz,
-                              a_threads=args.a_threads, b_threads=args.b_threads)) + "\n")
+                              a_threads=args.a_threads, b_threads=args.b_threads, version=pc.VERSION, switches=dev.switches)) + "\n")
     bbuf = np.zeros(pc.b_tiles_bytes(dev.n), np.uint8)
     gen = Gen(dev, args.m, args.a_threads)
     rng = np.random.default_rng(args.run_seed)
@@ -385,6 +396,7 @@ def run_mine(dev: Device, args, out, logdir):
 def main():
     global EVENTS
     ap = argparse.ArgumentParser()
+    ap.add_argument("--version", action="version", version=f"tensix-pearl-miner {pc.VERSION}")
     ap.add_argument("--mode", choices=["mine", "golden", "timing", "selftest"], default="mine")
     ap.add_argument("--m", type=int, default=16384)
     ap.add_argument("--panels", type=int, default=32)
@@ -410,6 +422,7 @@ def main():
     ap.add_argument("--pf", type=int, default=2, help="A' transfers the row leader fetches ahead (pf + 1 < ring)")
     ap.add_argument("--lbh", type=int, default=3, help="row leaders: the NCRISC hashes faces 0 .. lbh - 1, the BRISC the rest")
     ap.add_argument("--nonce0", type=int, default=1000)
+    ap.add_argument("--nonces", type=int, default=3, help="golden: nonces (passes) to check")
     ap.add_argument("--a-threads", type=int, default=2)
     ap.add_argument("--b-threads", type=int, default=8)
     ap.add_argument("--run-seed", type=int, default=1)
@@ -436,10 +449,11 @@ def main():
         cfg["VSTRIDE"] = 1
     t0 = time.time()
     dev = Device(args.lib, cfg)
+    print(f"tensix-pearl-miner {pc.VERSION}, {pc.ARCH}" + (f", kernel switches {dev.switches}" if dev.switches else ""), flush=True)
     print(f"device: {dev.ncores} cores ({dev.nx} x {dev.ny}), aiclk {dev.mhz:.0f} MHz, DRAM {dev.dram_mb} MB, n {dev.n}, open {time.time() - t0:.1f} s", flush=True)
     assert dev.n == pc.n_for_panels(args.panels) or dev.ncores != pc.NCORES
     out = open(os.path.join(args.logdir, f"{args.tag}.jsonl"), "a", buffering=1)
-    out.write(json.dumps(dict(kind="start", mode=args.mode, argv=sys.argv, t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))) + "\n")
+    out.write(json.dumps(dict(kind="start", mode=args.mode, version=pc.VERSION, switches=dev.switches, argv=sys.argv, t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))) + "\n")
     rc = 0
     if args.mode == "golden":
         rc = 0 if run_golden(dev, args, out) else 1

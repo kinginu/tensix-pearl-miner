@@ -11,6 +11,7 @@
 #include <cstdint>
 #include "api/dataflow/dataflow_api.h"
 #include "../../common/hashing.h"
+#include "w6.h"
 
 void kernel_main() {
     constexpr uint32_t cb_a = get_compile_time_arg_val(0), AB = get_compile_time_arg_val(1), Kt = get_compile_time_arg_val(2);
@@ -25,7 +26,7 @@ void kernel_main() {
     constexpr auto q_args = TensorAccessorArgs<p_args.next_compile_time_args_offset()>();
     constexpr uint32_t PWR = get_compile_time_arg_val(q_args.next_compile_time_args_offset());       // power tests only
     constexpr uint32_t SPIN = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 1);
-    constexpr uint32_t CH = 2 * KB, NCH = Kt / KB, CHT = G * CH, HP = (4 * (1 + HIT_WORDS * MAXHITS) + 63) / 64 * 64;
+    constexpr uint32_t CH = (PB_W6 ? 1 : 2) * KB, NCH = Kt / KB, CHT = G * CH, HP = (4 * (1 + HIT_WORDS * MAXHITS) + 63) / 64 * 64;
     static_assert(NCH % G == 0 && APT % (G * KB) == 0 && Kt % APT == 0, "a transfer never spans row blocks or DRAM pages");
     uint32_t a = 0;
     const uint32_t j_base = get_arg_val<uint32_t>(a++), h_base = get_arg_val<uint32_t>(a++), p_base = get_arg_val<uint32_t>(a++);
@@ -72,8 +73,13 @@ void kernel_main() {
     auto hash_one = [&]() {   // one face per call (faces f0 .. 3), so the A hand-over is never held up for long
         cb_wait_front(cb_j2, 1);
         if (tf < 4) {
+#if PB_W6
+            const uint32_t mt = w6::row<nRB>(pages, rb0), col0 = (w6::panel<P, nRB>(pages) * NCORES + core_idx) * CT;
+            if constexpr (!(PWR & 1)) hash_face<NCH, MAXHITS, NT>(h, get_read_ptr(cb_j2), mt, col0, tc, tf, VSTRIDE && (mt / 2) % (VSTRIDE ? VSTRIDE : 1) == 0, jacc);
+#else
             const uint32_t rb = (rb0 + pages / 2) % nRB, r = pages % 2, col0 = ((pages / (2 * nRB)) * NCORES + core_idx) * CT;
             if constexpr (!(PWR & 1)) hash_face<NCH, MAXHITS, NT>(h, get_read_ptr(cb_j2), 2 * rb + r, col0, tc, tf, VSTRIDE && rb % (VSTRIDE ? VSTRIDE : 1) == 0, jacc);
+#endif
             if (++tf < 4) return;
         }
         tf = f0;

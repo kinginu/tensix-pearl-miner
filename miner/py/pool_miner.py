@@ -7,7 +7,8 @@ checked again right before each pass is queued, so at most the running pass and 
 their hits are dropped by the pool client as stale (or sent under its --prev-* policy). With --keep-same-height-s G,
 a refresh at the same block height is followed only G s later. With --double-b the next B' is uploaded while the old
 passes drain. A share-target change on the same header only changes the device bound of the next passes.
-Exit codes: 0 stop file or --minutes reached, 3 the pool client halted, 124 a device hang (reset the pair first).
+Exit codes: 0 stop file or --minutes reached, 3 the pool client halted, 5 the device refused a pass (counted as a
+failure), 124 a device hang (reset the pair first).
 """
 
 from __future__ import annotations
@@ -176,7 +177,8 @@ def run_pool(dev, args, logdir):
         cp.start()
     out.rec(dict(kind="config", chip=chip, m=args.m, n=dev.n, k=pc.K, dpl=pc.DPL, r=pc.R, panels=args.panels, ncores=dev.ncores,
                  nonce_len=pc.NONCE_LEN, nonce_salt=os.environ["PEARL_NONCE_SALT"], check_every=args.check_every,
-                 tiles_pass=tiles_pass, aiclk_mhz=dev.mhz, a_threads=args.a_threads, b_threads=args.b_threads))
+                 tiles_pass=tiles_pass, aiclk_mhz=dev.mhz, a_threads=args.a_threads, b_threads=args.b_threads,
+                 version=pc.VERSION, switches=dev.switches))
     bbuf = None if args.share_b else np.zeros(pc.b_tiles_bytes(dev.n), np.uint8)
     bshare.cleanup()
     gen = core.Gen(dev, args.m, args.a_threads)

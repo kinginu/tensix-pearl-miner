@@ -19,6 +19,8 @@ assert ARCH in ("blackhole", "wormhole"), f"PEARL_ARCH must be blackhole or worm
 ARCH_DIR = os.path.join(ROOT, ARCH)
 KERNEL_DIR = os.path.join(ARCH_DIR, "kernels")
 DEFAULT_LIB = os.path.join(ARCH_DIR, "build", "libpbminer.so")
+with open(os.path.join(ROOT, "VERSION")) as _f:
+    VERSION = _f.read().strip()
 sys.path.insert(0, os.path.join(ROOT, "golden"))
 import pearl_golden as pg  # noqa: E402
 

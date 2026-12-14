@@ -43,3 +43,30 @@ inline void hash_face(HashCtx& h, uint32_t l1, uint32_t mt, uint32_t nt0, uint32
         noc_async_write((uint32_t)o, jp.get_noc_addr(mt * NT + nt, 128 * f), 128);
     }
 }
+
+// The same for a face whose jackpot and digest another RISC computed (res: 16 jackpot words, 8 digest words in L1).
+template <uint32_t MAXHITS, uint32_t NT, typename Acc>
+inline void record_face(HashCtx& h, const volatile uint32_t* res, uint32_t mt, uint32_t nt0, uint32_t c, uint32_t f, bool verify, const Acc& jp) {
+    const uint32_t nt = nt0 + c;
+    uint32_t d[8];
+    for (uint32_t i = 0; i < 8; i++) d[i] = res[16 + i];
+    h.ncomp++;
+    const bool hit = pb3::le_u256_leq(d, h.bound);
+    const uint32_t hr = 2 * mt + f / 2, hc = 2 * nt + f % 2;
+    if (hit) {
+        if (h.nhit < MAXHITS) {
+            volatile tt_l1_ptr uint32_t* o = h.hits + 1 + HIT_WORDS * h.nhit;
+            o[0] = hr; o[1] = hc;
+            for (uint32_t i = 0; i < 8; i++) o[2 + i] = d[i];
+        }
+        h.nhit++;
+    }
+    if (verify) {
+        noc_async_write_barrier();
+        volatile tt_l1_ptr uint32_t* o = h.jbuf + 32 * f;
+        for (uint32_t i = 0; i < 16; i++) o[i] = res[i];
+        for (uint32_t i = 0; i < 8; i++) o[16 + i] = d[i];
+        o[24] = hit ? 1 : 0; o[25] = hr; o[26] = hc;
+        noc_async_write((uint32_t)o, jp.get_noc_addr(mt * NT + nt, 128 * f), 128);
+    }
+}

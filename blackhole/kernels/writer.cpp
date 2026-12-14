@@ -6,9 +6,12 @@
 // PACE: see panel(). NOREL (timing only): panels after the first two are not read again, the slots keep their old contents.
 // Profile words (page 2 * core): 0 start, 1 first panel loaded, 2 first state page, 3 last state page, 4 end, 5 hits,
 // 6 compressions, 7 busy cycles, 8 compute end marker, 9 cycles with a panel load in flight, 10 last panel pushed.
+// PB_W6 (w6.h): three panel slots, P + 1 loads in the order w6::load, and one A' tile row per ring slot.
 #include <cstdint>
 #include "api/dataflow/dataflow_api.h"
 #include "../../common/hashing.h"
+#include "t1hash.h"
+#include "w6.h"
 
 void kernel_main() {
     constexpr uint32_t cb_b = get_compile_time_arg_val(0), BB = get_compile_time_arg_val(1), Kt = get_compile_time_arg_val(2);
@@ -27,12 +30,21 @@ void kernel_main() {
     constexpr auto q_args = TensorAccessorArgs<a_args.next_compile_time_args_offset()>();
     constexpr uint32_t PWR = get_compile_time_arg_val(q_args.next_compile_time_args_offset());       // power tests only
     constexpr uint32_t SPIN = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 1);
-    constexpr uint32_t NCH = Kt / KB, CH = 2 * KB, CHT = G * CH, TOTAL0 = P * nRB * NCH / G, PANEL = Kt * CT;
+    // T1H (default 0): on a row leader TRISC1 computes the last T1H of this RISC's faces (jobs through cb_t1, t1hash.h)
+    constexpr uint32_t T1H = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 2);
+    constexpr uint32_t cb_t1 = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 3);
+    constexpr uint32_t T1HN = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 4);   // the same on non-leaders
+    // BSTG: each core shifts its paced B' page loads by its own share of the pace interval, so the 110 cores do not
+    // issue the same page of their panels at the same moment (that burst holds up the A' fetches)
+    constexpr uint32_t BSTG = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 5);
+    constexpr uint32_t NCH = Kt / KB, CH = (PB_W6 ? 1 : 2) * KB, CHT = G * CH, TOTAL0 = P * nRB * NCH / G, PANEL = Kt * CT;
     constexpr uint32_t TOTAL = (PWR & 2) ? (D < TOTAL0 ? D : TOTAL0) : TOTAL0;   // A fetches (2: the first ring fill only)
     constexpr uint32_t PB = KGT * CT * BB, NPG = Kt / KGT, HP = (4 * (1 + HIT_WORDS * MAXHITS) + 63) / 64 * 64;
+    constexpr uint32_t NFREE = PB_W6 ? 3 : 2;   // panel slots free at pass start (loaded unpaced)
     constexpr uint32_t PTRID = 12, FTRID0 = 1;   // panel reads use one transaction id, A fetches 1 .. 8
     static_assert(Kt % KGT == 0 && PB % 64 == 0, "panel pages are whole 64-byte multiples");
     static_assert(PACE * NPG <= 2 * nRB, "a paced panel load must finish within one panel");
+    static_assert(nRB >= 2, "the panel pacing needs two block rows");
     uint32_t a = 0;
     const uint32_t b_base = get_arg_val<uint32_t>(a++), j_base = get_arg_val<uint32_t>(a++), h_base = get_arg_val<uint32_t>(a++);
     const uint32_t p_base = get_arg_val<uint32_t>(a++), core_idx = get_arg_val<uint32_t>(a++), leader = get_arg_val<uint32_t>(a++);
@@ -80,12 +92,21 @@ void kernel_main() {
         invalidate_l1_cache();
         const uint32_t rq = *fetch_req;
         for (; fetched < rq; fetched++) {
+#if PB_W6
+            const uint32_t slot = a_ring + (fetched % D) * CHT * AB, ci = fetched * G, kt = (ci % NCH) * KB;
+            noc_async_read_set_trid(FTRID0 + fetched % 8);
+            {   // one tile row per step
+                const uint64_t src = aacc.get_noc_addr(((2 * rb0 + ci / NCH) % (2 * nRB)) * RPS + kt / APT, (kt % APT) * AB);
+                for (uint32_t j = 0; j < G; j++) noc_async_read(src + j * KB * AB, slot + j * CH * AB, KB * AB);
+            }
+#else
             const uint32_t slot = a_ring + (fetched % D) * CHT * AB, ci = fetched * G, rb = (rb0 + ci / NCH) % nRB, kt = (ci % NCH) * KB;
             noc_async_read_set_trid(FTRID0 + fetched % 8);
             for (uint32_t r = 0; r < 2; r++) {
                 const uint64_t src = aacc.get_noc_addr((2 * rb + r) * RPS + kt / APT, (kt % APT) * AB);
                 for (uint32_t j = 0; j < G; j++) noc_async_read(src + j * KB * AB, slot + (j * CH + r * KB) * AB, KB * AB);
             }
+#endif
         }
         while (completed < fetched && ncrisc_noc_read_with_transaction_id_flushed(noc_index, FTRID0 + completed % 8)) *fetch_done = ++completed;
     };
@@ -93,6 +114,7 @@ void kernel_main() {
     // only after PACE * q more state pages, which spreads the loads of all cores over the panel instead of a burst.
     uint32_t issued = 0, pushed = 0, t_issue = 0, inflight_cycles = 0, t_lastpush = 0, tb = 0, q = 0, pg0 = 0, l1p = 0, pgc = 0;
     bool loading = false, page_inflight = false;
+    const uint32_t bstg = BSTG ? ((core_idx * 3) % 32) * PACE / 32 : 0u;   // distinct within a grid row of 11
     auto panel = [&]() {
         if (page_inflight) {
             if (!ncrisc_noc_read_with_transaction_id_flushed(noc_index, PTRID)) return;
@@ -105,42 +127,121 @@ void kernel_main() {
                 loading = false;
             }
         }
-        if (!loading && issued < P && cb_pages_reservable_at_back(cb_b, PANEL)) {
+        if (!loading && issued < w6::NLOAD(P) && cb_pages_reservable_at_back(cb_b, PANEL)) {
             cb_reserve_back(cb_b, PANEL);
             l1p = get_write_ptr(cb_b);
             t_issue = *clk;
             pg0 = pgc; q = 0; loading = true;
             issued++;
         }
-        if (loading && q < NPG && (issued <= 2 || pgc >= pg0 + PACE * q)) {
-            if (!(NOREL || (PWR & 2)) || issued <= 2) {
+        // T1H: pace by the state pages that have arrived, not by the ones done. The compute may be waiting for this
+        // panel, and then TRISC1, blocked in a push, cannot deliver the digests that the count of done pages waits for.
+        if constexpr (T1H || T1HN) pgc = get_cb_tiles_received_ptr(cb_j)[0] & 0xffff;
+        bool due;
+#if PB_W6
+        // W6: load issued - 1 runs during segment issued - 3 (three slots, the first three unpaced); the cap, two block
+        // rows before that segment ends, keeps any pace and stagger from deadlocking
+        {
+            const uint32_t t = PACE * q + bstg, cap = 2 * nRB - 4;
+            const int32_t d = (int16_t)(uint16_t)(pgc - 2 * nRB * (issued - 3));
+            due = issued <= NFREE || d >= (int32_t)(t < cap ? t : cap);
+        }
+#else
+        if constexpr (T1H || T1HN || BSTG) {
+            // absolute schedule: panel issued - 1 loads during panel issued - 2 (block row k starts at state page
+            // 2 nRB (issued - 2) + 2 k); no threshold later than two block rows before that panel ends
+            const uint32_t t = PACE * q + bstg, cap = 2 * nRB - 4;
+            const int32_t d = (int16_t)(uint16_t)(pgc - 2 * nRB * (issued - 2));
+            due = issued <= 2 || d >= (int32_t)(t < cap ? t : cap);
+        } else {
+            due = issued <= 2 || ((pgc - pg0) & 0xffff) >= PACE * q;
+        }
+#endif
+        if (loading && q < NPG && due) {
+            if (!(NOREL || (PWR & 2)) || issued <= NFREE) {
                 noc_async_read_set_trid(PTRID);
-                noc_async_read(bacc.get_noc_addr((issued - 1) * NCORES * NPG + core_idx * NPG + q), l1p + q * PB, PB);
+                noc_async_read(bacc.get_noc_addr(w6::load<P>(issued - 1) * NCORES * NPG + core_idx * NPG + q), l1p + q * PB, PB);
             }
             q++;
             page_inflight = true;
         }
     };
     uint32_t tfirst = 0, tlast = 0, busy = 0;
+    const uint32_t t1w = leader ? T1H : T1HN, t1n = t1w < nfaces ? t1w : nfaces, nown = nfaces - t1n;
+    volatile tt_l1_ptr uint32_t* job = reinterpret_cast<volatile tt_l1_ptr uint32_t*>((T1H || T1HN) ? get_write_ptr(cb_t1) : 0u);
+    // One job at a time (t1hash.h): done words cleared, header, sequence number, then the claim words are opened.
+    // Every L1 store is settled before the next step becomes visible to TRISC1.
+    uint32_t t1seq = 0;
+    static_assert(CT * (T1H > T1HN ? T1H : T1HN) <= t1::MAXF);
+    auto t1_post = [&](uint32_t l1, uint32_t n) {
+        for (uint32_t i = 0; i < CT * n; i++) job[t1::DONE + i] = 0;
+        job[t1::ST] = l1; job[t1::F0] = nown; job[t1::N] = n;
+        for (uint32_t i = 0; i < 8; i++) job[t1::KEY + i] = h.key[i];
+        t1::settle(job + t1::KEY + 7);
+        job[t1::SEQ] = ++t1seq;
+        t1::settle(job + t1::SEQ);
+        for (uint32_t i = 0; i < CT * n; i++) job[t1::CLAIM + i] = 0;
+        if (n) t1::settle(job + t1::CLAIM + CT * n - 1);
+    };
+    if constexpr (T1H || T1HN) {   // a clean page for this launch, then the one push that tells TRISC1 so
+        for (uint32_t i = 0; i < t1::MAXF; i++) { job[t1::CLAIM + i] = 1; job[t1::DONE + i] = 0; }
+        job[t1::SEQ] = 0; job[t1::N] = 1;
+        t1::settle(job + t1::SEQ);
+        cb_reserve_back(cb_t1, 1);
+        cb_push_back(cb_t1, 1);
+    }
     for (uint32_t pg = 0; pg < 2 * nRB * P; pg++) {
-        const uint32_t rb = (rb0 + pg / 2) % nRB, r = pg % 2, col0 = ((pg / (2 * nRB)) * NCORES + core_idx) * CT;
+#if PB_W6
+        const uint32_t mt = w6::row<nRB>(pg, rb0), col0 = (w6::panel<P, nRB>(pg) * NCORES + core_idx) * CT;
+        const bool verify = VSTRIDE && (mt / 2) % (VSTRIDE ? VSTRIDE : 1) == 0;
+#else
+        const uint32_t rb = (rb0 + pg / 2) % nRB, r = pg % 2, col0 = ((pg / (2 * nRB)) * NCORES + core_idx) * CT, mt = 2 * rb + r;
+        const bool verify = VSTRIDE && rb % (VSTRIDE ? VSTRIDE : 1) == 0;
+#endif
         while (!cb_pages_available_at_front(cb_j, 1)) { pump(); panel(); }
         cb_wait_front(cb_j, 1);
         tlast = *clk;
         if (tfirst == 0) tfirst = tlast;
-        const bool verify = VSTRIDE && rb % (VSTRIDE ? VSTRIDE : 1) == 0;
         const uint32_t l1 = get_read_ptr(cb_j);
+        if constexpr ((T1H || T1HN) && !(PWR & 1)) { if (t1n) t1_post(l1, t1n); }
         for (uint32_t c = 0; c < CT; c++) {
             if constexpr (!(PWR & 1))
-                for (uint32_t f = 0; f < nfaces; f++) hash_face<NCH, MAXHITS, NT>(h, l1, 2 * rb + r, col0, c, f, verify, jacc);
+                for (uint32_t f = 0; f < nown; f++) hash_face<NCH, MAXHITS, NT>(h, l1, mt, col0, c, f, verify, jacc);
             pump();
             panel();
+        }
+        if constexpr ((T1H || T1HN) && !(PWR & 1)) {
+            if (t1n) {
+                // record TRISC1's finished faces; once TAKE state pages wait in cb_j, claim and hash the unclaimed
+                // ones here, so the pack thread never blocks on TRISC1
+                constexpr uint32_t TAKE = 4;
+                uint32_t left = CT * t1n, state[t1::MAXF] = {};   // 0 open, 1 owned by TRISC1, 2 handled
+                while (left) {
+                    invalidate_l1_cache();
+                    const bool take = ((get_cb_tiles_received_ptr(cb_j)[0] - get_cb_tiles_acked_ptr(cb_j)[0]) & 0xffff) >= TAKE;
+                    for (uint32_t i = 0; i < CT * t1n; i++) {
+                        if (state[i] == 2) continue;
+                        const uint32_t c = i / t1n, f = nown + i % t1n;
+                        if (job[t1::DONE + i]) {
+                            record_face<MAXHITS, NT>(h, job + t1::RES + i * t1::RW, mt, col0, c, f, verify, jacc);
+                            state[i] = 2; left--;
+                        } else if (take && state[i] == 0) {
+                            if (t1::claim(job + t1::CLAIM + i)) { state[i] = 1; continue; }
+                            hash_face<NCH, MAXHITS, NT>(h, l1, mt, col0, c, f, verify, jacc);
+                            state[i] = 2; left--;
+                            break;   // look at the counts again after a face of 1,000 cycles
+                        }
+                    }
+                    if (left) { pump(); panel(); }
+                }
+            }
         }
         if (verify) noc_async_write_barrier();
         busy += *clk - tlast;
         cb_pop_front(cb_j, 1);
-        pgc++;
+        if constexpr (!(T1H || T1HN)) pgc++;
     }
+    if constexpr (T1H || T1HN) t1_post(0, 0);   // every core: tells TRISC1 that no more jobs follow
     while (leader && completed < TOTAL) pump();
     noc_async_read_set_trid(0);
     cb_wait_front(cb_j, 1);   // end-of-compute marker

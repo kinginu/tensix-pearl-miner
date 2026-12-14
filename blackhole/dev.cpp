@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <random>
 #include <string>
@@ -47,6 +48,19 @@ State* S = nullptr;
 
 uint32_t hit_page(uint32_t maxhits) { return (4 * (1 + 10 * maxhits) + 63) / 64 * 64; }
 
+// Kernel switches (environment, see blackhole/README.md). An unset switch takes its default, which is the v0.2.0
+// kernel; PB_KERNEL=0.1.0 makes the default of every switch 0, the v0.1.0 kernel.
+struct Switches {
+    uint32_t fold, ho, defer, bstg, onerect, w6, t1h, t1hn, nbh;
+};
+Switches g_sw{};
+
+uint32_t sw_env(const char* name, uint32_t v020) {
+    if (const char* e = std::getenv(name)) return (uint32_t)atoi(e);
+    const char* k = std::getenv("PB_KERNEL");
+    return k && std::string(k) == "0.1.0" ? 0u : v020;
+}
+
 }  // namespace
 
 extern "C" {
@@ -76,6 +90,18 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     Cfg& c = S->c;
     c = Cfg{cfg[0], cfg[1], cfg[2], cfg[3], cfg[4], cfg[5], cfg[6], cfg[7], cfg[8], cfg[9], cfg[10], cfg[11], cfg[12], 3, 128};
     const uint32_t KB = 4, AB = 1088, BB = 1088, Mt = c.m / 32, nRB = Mt / 2;
+    Switches& w = g_sw;
+    w.fold = sw_env("PB_FOLD", 4); w.ho = sw_env("PB_HO", 1) ? 1 : 0; w.defer = sw_env("PB_DEFER", 1) ? 1 : 0;
+    w.bstg = sw_env("PB_BSTG", 1) ? 1 : 0; w.onerect = sw_env("PB_ONERECT", 1) ? 1 : 0;
+    // PB_W6 needs an even P: unset, it is on only then; set to 1 with an odd P, pb_open refuses (-7)
+    w.w6 = sw_env("PB_W6", c.P % 2 == 0 ? 1 : 0) ? 1 : 0;
+    // T1H, T1HN and NBH are the same in both versions (0, 0, 2), so PB_KERNEL does not change them
+    auto envu = [](const char* v, uint32_t d) { const char* e = std::getenv(v); return e ? (uint32_t)atoi(e) : d; };
+    w.t1h = envu("PB_T1H", 0) & 3u; w.t1hn = envu("PB_T1HN", 0) & 3u; w.nbh = std::min<uint32_t>(4u, envu("PB_NBH", 2));
+    if (w.fold > 4) return -5;
+    if (w.w6 && c.P % 2) return -7;
+    const uint32_t t1any = std::max(w.t1h, w.t1hn);
+    if (t1any && w.fold < 3) return -5;   // TRISC1 hashing paces itself by the row-chunk MOP
     if (c.m % 64 || c.PF + 1 >= c.D || (c.Kt / KB) % c.G || c.APT % (4 * c.G) || c.Kt % c.APT || c.Kt % c.KGT) return -2;
     int dev_id = 0;
     if (const char* e = std::getenv("TT_DEV")) dev_id = atoi(e);
@@ -101,6 +127,12 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         for (auto& r : rect) for (auto& v : r) v = 0;
         if (runs[0].second > runs[0].first) { rect[0][0] = runs[0].first + 1; rect[0][1] = vy[y]; rect[0][2] = runs[0].second; rect[0][3] = vy[y]; rect[0][4] = runs[0].second - runs[0].first; }
         if (runs.size() > 1) { rect[1][0] = runs[1].first; rect[1][1] = vy[y]; rect[1][2] = runs[1].second; rect[1][3] = vy[y]; rect[1][4] = runs[1].second - runs[1].first + 1; }
+        // PB_ONERECT: one rectangle over both runs; the non-Tensix columns between them are not broadcast destinations
+        // (the firmware opts their NIUs out)
+        if (w.onerect && runs.size() > 1) {
+            rect[0][2] = runs[1].second; rect[0][4] = NX - 1;
+            for (auto& v : rect[1]) v = 0;
+        }
     };
     auto mk = [&](uint32_t page, uint64_t bytes) {
         distributed::DeviceLocalBufferConfig local{.page_size = page, .buffer_type = BufferType::DRAM};
@@ -119,18 +151,23 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         S->Q[s] = mk(64, 64);
     }
     S->J = c.VSTRIDE ? mk(512, (uint64_t)Mt * Nt * 512) : mk(512, 512);
-    const uint32_t cb_a = 0, cb_b = 1, cb_j = 16, cb_j2 = 17, cb_prof = 18, cb_prof2 = 19;
+    const uint32_t cb_a = 0, cb_b = 1, cb_j = 16, cb_j2 = 17, cb_prof = 18, cb_prof2 = 19, t1_cb = 21;
     const uint32_t PROFB = 4 * (16 + 128 + 16) + HP;
     for (int sb = 0; sb < 2 * (int)S->nb; sb++) {
         const int s = sb % 2, bb = sb / 2;
         Program program = CreateProgram();
         auto cb = [&](uint32_t id, uint32_t pages, uint32_t page, DataFormat f) { CreateCircularBuffer(program, crs, CircularBufferConfig((uint64_t)pages * page, {{id, f}}).set_page_size(id, page)); };
-        cb(cb_b, 2 * c.Kt * c.CT, BB, DataFormat::Bfp8_b);
-        cb(cb_a, c.D * c.G * 2 * KB, AB, DataFormat::Bfp8_b);
-        cb(cb_j, 2, 4096, DataFormat::Float32);
+        // PB_W6 (kernels/w6.h): one A' tile row per step against two panels; three B' panel slots, half-size A' ring
+        cb(cb_b, (w.w6 ? 3 : 2) * c.Kt * c.CT, BB, DataFormat::Bfp8_b);
+        cb(cb_a, c.D * c.G * (w.w6 ? 1 : 2) * KB, AB, DataFormat::Bfp8_b);
+        std::map<std::string, std::string> kdef;
+        if (w.w6) kdef["PB_W6"] = "1";
+        // with T1H the NCRISC keeps a state page until TRISC1 has delivered: six more pages of slack
+        cb(cb_j, t1any ? 8 : 2, 4096, DataFormat::Float32);
         cb(cb_j2, 2, 4096, DataFormat::Float32);
         cb(cb_prof, 1, PROFB, DataFormat::Float32);
         cb(cb_prof2, 1, PROFB, DataFormat::Float32);
+        if (t1any) cb(t1_cb, 1, 1024, DataFormat::Float32);   // the job page (kernels/t1hash.h)
         for (uint32_t q = 0; q < 5; q++) CreateSemaphore(program, crs, 0);   // 0 a_ready 1 a_valid 2 word 3 fetch_req 4 fetch_done
         std::vector<uint32_t> rct = {cb_a, AB, c.Kt, nRB, KB, c.P, cb_j2, c.CT, c.MAXHITS, Nt, c.VSTRIDE, cb_prof2, c.D, c.PF, c.G, c.APT, n_cores};
         for (auto* b : {&S->J, &S->H[s], &S->PR[s], &S->Q[s]}) TensorAccessorArgs(*(*b)->get_backing_buffer()).append_to(rct);
@@ -142,9 +179,10 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         std::vector<uint32_t> wct = {cb_b, BB, c.Kt, c.CT, Nt, cb_j, nRB, c.MAXHITS, c.VSTRIDE, cb_prof, KB, cb_a, AB, c.APT, c.RPS, c.G, c.D, c.P, c.KGT, n_cores, c.NOREL, c.PACE};
         for (auto* b : {&S->B[bb], &S->J, &S->H[s], &S->PR[s], &S->A[s], &S->Q[s]}) TensorAccessorArgs(*(*b)->get_backing_buffer()).append_to(wct);
         wct.push_back(pwr); wct.push_back(spin);
+        wct.push_back(w.t1h); wct.push_back(t1_cb); wct.push_back(w.t1hn); wct.push_back(w.bstg);
         const std::string kd = std::string(kdir) + "/";
-        auto reader = CreateKernel(program, kd + "reader.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_0, .noc = NOC::RISCV_0_default, .compile_args = rct});
-        auto writer = CreateKernel(program, kd + "writer.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_1, .noc = NOC::RISCV_1_default, .compile_args = wct});
+        auto reader = CreateKernel(program, kd + "reader.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_0, .noc = NOC::RISCV_0_default, .compile_args = rct, .defines = kdef});
+        auto writer = CreateKernel(program, kd + "writer.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_1, .noc = NOC::RISCV_1_default, .compile_args = wct, .defines = kdef});
         ComputeConfig cc;
         // PB_FIDELITY (LoFi..HiFi4) and PB_KREP (matmul K-steps per 4-tile chunk) exist for power tests only: any value
         // other than the defaults (HiFi2, 4) gives wrong hashes
@@ -154,13 +192,14 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         cc.fp32_dest_acc_en = true;
         cc.dst_full_sync_en = true;
         const uint32_t krep = std::getenv("PB_KREP") ? (uint32_t)atoi(std::getenv("PB_KREP")) : KB;
-        cc.compile_args = {c.CT, KB, c.Kt, nRB, cb_a, cb_b, cb_j, cb_j2, c.P, krep, pwr, spin};
+        cc.defines = kdef;
+        cc.compile_args = {c.CT, KB, c.Kt, nRB, cb_a, cb_b, cb_j, cb_j2, c.P, krep, pwr, spin, w.fold, w.ho, w.defer, t1any};
         CreateKernel(program, kd + "compute.cpp", crs, cc);
         for (uint32_t y = 0; y < NY; y++)
             for (uint32_t x = 0; x < NX; x++) {
                 const CoreCoord core{x, y};
                 const uint32_t idx = y * NX + x, sender = x == 0 ? 1u : 0u;
-                const uint32_t f0 = sender ? c.LBH : 2u;   // NCRISC hashes faces 0 .. f0 - 1, BRISC the rest
+                const uint32_t f0 = sender ? c.LBH : w.nbh;   // NCRISC hashes faces 0 .. f0 - 1, BRISC the rest
                 const CoreCoord snd = mesh->worker_core_from_logical_core(CoreCoord{0, y});
                 uint32_t rect[3][5];
                 row_rects(y, rect);
@@ -217,7 +256,12 @@ int pb_submit(int s, const void* a_tiles, const uint32_t* params16, double* time
     auto up = cq1.enqueue_record_event();
     times_us[0] = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1e6;
     cq0.enqueue_wait_for_event(up);
-    distributed::EnqueueMeshWorkload(cq0, *S->wl[s][S->bsel], false);
+    try {
+        distributed::EnqueueMeshWorkload(cq0, *S->wl[s][S->bsel], false);
+    } catch (const std::exception& e) {   // e.g. the CB region check at the first enqueue: nothing was dispatched
+        fprintf(stderr, "pb_submit: enqueue refused: %s\n", e.what());
+        return -6;
+    }
     S->done[s] = cq0.enqueue_record_event_to_host();
     return 0;
 }
@@ -254,6 +298,13 @@ int pb_fill_verify(uint32_t v) {
 }
 
 uint32_t pb_hit_page_bytes() { return S->HP; }
+
+// The kernel switches pb_open used, as "NAME=VALUE ..." (for logs and result files).
+int pb_switches(char* out, uint32_t n) {
+    const Switches& w = g_sw;
+    return snprintf(out, n, "PB_FOLD=%u PB_HO=%u PB_DEFER=%u PB_BSTG=%u PB_ONERECT=%u PB_W6=%u PB_T1H=%u PB_T1HN=%u PB_NBH=%u", w.fold, w.ho, w.defer,
+                    w.bstg, w.onerect, w.w6, w.t1h, w.t1hn, w.nbh);
+}
 
 int pb_close() {
     distributed::Finish(S->mesh->mesh_command_queue(0));
