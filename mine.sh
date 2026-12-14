@@ -13,7 +13,7 @@
 #   --chips "0 1"       chips to mine on (PEARL_CHIPS; default: every chip found). On Wormhole the numbers are boards:
 #                       one process drives both chips of an n300 board
 #   --dispatch-eth      Blackhole: tt-metal dispatch on Ethernet cores, so its Tensix dispatch column mines too
-#                       (PB_DISPATCH_ETH=1; refused by tt-metal on the P300c). Wormhole: already the default
+#                       (PB_DISPATCH_ETH=1; needs the tt-metal patch in patches/README.md). Wormhole: the default
 #   --ramp-ms MS        Blackhole: start the grid rows one after the other for MS milliseconds (PB_RAMP_MS; default
 #                       off). Experimental; an effect on supply load steps has not been shown
 #   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)

@@ -98,7 +98,7 @@ PB_OPEN_ERRORS = {
     -5: "invalid kernel switch",
     -7: "PB_W6=1 needs an even panel count",
     -8: "the buffers do not fit in device DRAM (use fewer --panels)",
-    -9: "tt-metal refused to open the device (see the message above)",
+    -9: "tt-metal refused to open the device (see the message above; Ethernet dispatch on Blackhole needs the tt-metal patch in patches/README.md)",
     -10: "PB_GRID_NX / PB_GRID_NY must be positive integers",
     -11: "PB_PSPLIT panels do not add up to chips x panels",
 }

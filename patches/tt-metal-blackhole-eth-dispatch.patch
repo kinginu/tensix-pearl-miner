@@ -1,0 +1,124 @@
+From d5235aaf212c4ede4b1085bfbbb430562f322e49 Mon Sep 17 00:00:00 2001
+From: kinginu <87055402+kinginu@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 03:51:26 +0000
+Subject: [PATCH] Blackhole: make Ethernet dispatch open
+
+DispatchCoreType::ETH could not open a Blackhole chip. The ETH dispatch
+core descriptor lists logical ETH cores (0,0)..(0,13), but UMD numbers
+logical ETH cores over the enabled channels only, 12 on every Blackhole
+with Ethernet, so (0,12) failed to translate in L1BankingAllocator.
+Skip descriptor entries that are not logical ETH cores of the chip.
+
+With that fixed, cq_dispatch and cq_prefetch did not link for the idle
+ERISC: the 24 KiB link budget leaves 10.6 KiB after the firmware text.
+The kernel is relocated into the kernel config ring at launch, so set
+the budget to firmware size + kernel config ring size.
+
+Adds a host-side gtest that every ETH dispatch core is a logical ETH
+core of the chip.
+---
+diff --git a/tests/tt_metal/tt_metal/dispatch/dispatch_util/test_eth_dispatch_cores.cpp b/tests/tt_metal/tt_metal/dispatch/dispatch_util/test_eth_dispatch_cores.cpp
+new file mode 100644
+--- /dev/null
++++ b/tests/tt_metal/tt_metal/dispatch/dispatch_util/test_eth_dispatch_cores.cpp
+@@ -0,0 +1,52 @@
++// SPDX-FileCopyrightText: © 2026 Tenstorrent USA, Inc.
++//
++// SPDX-License-Identifier: Apache-2.0
++
++#include <gtest/gtest.h>
++
++#include <cstdint>
++#include <vector>
++
++#include <tt-metalium/core_coord.hpp>
++#include <tt-metalium/dispatch_core_common.hpp>
++#include <umd/device/types/arch.hpp>
++
++#include "impl/context/metal_context.hpp"
++#include "impl/context/metal_env_accessor.hpp"
++#include "llrt/core_descriptor.hpp"
++#include "llrt/metal_soc_descriptor.hpp"
++#include "llrt/tt_cluster.hpp"
++
++namespace tt::tt_metal {
++
++// Host-side query, no device open: every ETH dispatch core the core descriptor yields must be a logical ETH core
++// of the chip (UMD numbers only enabled channels, e.g. 12 of 14 on Blackhole).
++TEST(EthDispatchCores, EthDispatchCoresExistOnTheChip) {
++    auto& env = MetalEnvAccessor(MetalContext::instance().get_env()).impl();
++    const tt::ARCH arch = env.get_cluster().arch();
++    if (!env.get_rtoptions().get_fast_dispatch() || env.get_rtoptions().get_simulator_enabled() ||
++        (arch != tt::ARCH::WORMHOLE_B0 && arch != tt::ARCH::BLACKHOLE)) {
++        GTEST_SKIP() << "Needs fast dispatch on Wormhole or Blackhole silicon";
++    }
++    const DispatchCoreConfig eth_config(DispatchCoreType::ETH);
++    bool checked = false;
++    for (const ChipId device_id : env.get_cluster().all_chip_ids()) {
++        const auto& logical_eth_cores = env.get_cluster().get_soc_desc(device_id).logical_eth_core_to_chan_map;
++        if (logical_eth_cores.empty()) {
++            continue;
++        }
++        checked = true;
++        for (const uint8_t num_hw_cqs : {uint8_t{1}, uint8_t{2}}) {
++            for (const CoreCoord& core : tt::get_logical_dispatch_cores(env, device_id, num_hw_cqs, eth_config)) {
++                EXPECT_TRUE(logical_eth_cores.contains(core))
++                    << "device " << device_id << ", " << int{num_hw_cqs} << " CQ(s): ETH dispatch core " << core.str()
++                    << " is not one of the chip's " << logical_eth_cores.size() << " logical ETH cores";
++            }
++        }
++    }
++    if (!checked) {
++        GTEST_SKIP() << "No chip with ETH cores";
++    }
++}
++
++}  // namespace tt::tt_metal
+diff --git a/tests/tt_metal/tt_metal/dispatch/sources.cmake b/tests/tt_metal/tt_metal/dispatch/sources.cmake
+--- a/tests/tt_metal/tt_metal/dispatch/sources.cmake
++++ b/tests/tt_metal/tt_metal/dispatch/sources.cmake
+@@ -8,6 +8,7 @@
+     dispatch_program/test_dispatch_stress.cpp
+     dispatch_program/test_sub_device.cpp
+     dispatch_program/test_kernel_config_buffer.cpp
++    dispatch_util/test_eth_dispatch_cores.cpp
+     # Host-only (no-silicon) suites; their test cases carry the CPU_ prefix and run
+     # on the github_hosted_cpu leg of the smoke pipeline instead of device runners.
+     dispatch_buffer/test_BufferCorePageMapping_Iterator.cpp
+diff --git a/tt_metal/hw/inc/internal/tt-1xx/blackhole/dev_mem_map.h b/tt_metal/hw/inc/internal/tt-1xx/blackhole/dev_mem_map.h
+--- a/tt_metal/hw/inc/internal/tt-1xx/blackhole/dev_mem_map.h
++++ b/tt_metal/hw/inc/internal/tt-1xx/blackhole/dev_mem_map.h
+@@ -307,7 +307,8 @@
+ #define MEM_IERISC_EXIT_NODE_TABLE_END (MEM_IERISC_EXIT_NODE_TABLE_BASE + MEM_EXIT_NODE_TABLE_SIZE)
+ 
+ #define MEM_IERISC_MAP_END (MEM_IERISC_EXIT_NODE_TABLE_END + MEM_ROUTING_TABLE_PADDING)
+-#define MEM_IERISC_KERNEL_SIZE MEM_ERISC_KERNEL_SIZE
++// Link budget only: the kernel is linked after the firmware text and relocated (XIP) into the kernel config ring.
++#define MEM_IERISC_KERNEL_SIZE (MEM_IERISC_FIRMWARE_SIZE + MEM_ERISC_KERNEL_CONFIG_SIZE)
+ #define MEM_IERISC_INIT_LOCAL_L1_BASE_SCRATCH MEM_IERISC_MAP_END
+ #define MEM_SUBORDINATE_IERISC_INIT_LOCAL_L1_BASE_SCRATCH (MEM_IERISC_INIT_LOCAL_L1_BASE_SCRATCH + MEM_ERISC_LOCAL_SIZE)
+ #define MEM_IERISC_STACK_MIN_SIZE MEM_ERISC_STACK_MIN_SIZE
+diff --git a/tt_metal/llrt/core_descriptor.cpp b/tt_metal/llrt/core_descriptor.cpp
+--- a/tt_metal/llrt/core_descriptor.cpp
++++ b/tt_metal/llrt/core_descriptor.cpp
+@@ -275,7 +275,8 @@
+         dispatch_cores_string = "tg_dispatch_cores";
+     }
+ 
+-    tt::tt_metal::CoreCoord grid_size = get_cluster().get_soc_desc(device_id).get_grid_size(CoreType::TENSIX);
++    const metal_SocDescriptor& soc_desc = get_cluster().get_soc_desc(device_id);
++    tt::tt_metal::CoreCoord grid_size = soc_desc.get_grid_size(CoreType::TENSIX);
+     // For mock devices, control plane doesn't exist, use empty set
+     std::unordered_set<tt::tt_metal::CoreCoord> logical_active_eth_cores;
+     if (!get_cluster().is_mock_or_emulated()) {
+@@ -290,6 +291,10 @@
+             coord = RelativeCoreCoord({.x = core_node[0].as<int>(), .y = core_node[1].as<int>()});
+             if (get_core_type_from_config(dispatch_core_config) == CoreType::ETH) {
+                 auto logical_coord = get_core_coord_from_relative(coord, grid_size);
++                // Logical ETH cores count only the chip's enabled channels (12 of 14 on Blackhole); skip the rest.
++                if (!soc_desc.logical_eth_core_to_chan_map.contains(logical_coord)) {
++                    continue;
++                }
+                 if (logical_active_eth_cores.contains(logical_coord)) {
+                     continue;
+                 }

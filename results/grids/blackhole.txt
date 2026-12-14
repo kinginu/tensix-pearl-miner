@@ -1,8 +1,8 @@
 Blackhole worker grids, Ethernet dispatch and staged start, 2026-12-14 (UTC).
 
 One P300c chip (chip 2 of a QuietBox, the other three chips idle), firmware bundle 19.15.0.0, firmware limit 125 W per
-ASIC (core rail), tt-metal upstream b0eb80aa with one unrelated ttnn kernel fix (as in results/kernel-versions/blackhole.txt), this
-repository's tree.
+ASIC (core rail), tt-metal upstream b0eb80aa with one unrelated ttnn kernel fix (as in
+results/kernel-versions/blackhole.txt), this repository's tree.
 The device library takes the grid from tt-metal; the reduced grids are the first columns / rows of the 11 x 10 grid
 (PB_GRID_NX / PB_GRID_NY). "rect": the A' multicast per grid row, "one" = one rectangle over both worker runs (NoC
 columns 1..7 and 10..13, with the router column 8 and the DRAM column 9 between them, from tt-metal's soc
@@ -12,13 +12,16 @@ merged rectangle (a soc descriptor copy with column 9 marked Tensix, PB_SOC_DESC
 
 1. Ethernet dispatch (PB_DISPATCH_ETH=1)
 
-tt-metal refuses to open the P300c chip with Ethernet dispatch, before any firmware is loaded:
+Stock tt-metal refuses to open the P300c chip with Ethernet dispatch, before any firmware is loaded:
     No core coordinate found at location: (0, 12, ETH, LOGICAL)
     (tt::umd::SocDescriptor::translate_coord_to, from L1BankingAllocator::generate_config)
-Its Blackhole core descriptor for Ethernet dispatch lists 14 Ethernet dispatch cores; this chip has 12. The miner
-prints that message and stops (pb_open -9); the next open with the default Tensix dispatch worked. 120 workers
-(12 x 10) could therefore not be run on this board, and 130 / 140 need unharvested or 1-harvested chips: those three
-grids follow the same code path and are untested.
+The miner prints that message and stops (pb_open -9, exit code 6); the next open with the default Tensix dispatch
+worked. There are two independent causes, both on every Blackhole board with Ethernet: the Ethernet-dispatch core
+descriptor lists logical Ethernet cores 0..13 while a chip has 12 (the firmware always turns two off), and, once
+that is fixed, the dispatch kernels do not fit the 24 KiB link budget for kernels on idle Ethernet cores (shared
+with the firmware text). Both were still present on upstream main of 2026-12-14. With the two-part patch in
+patches/ (section 6) the chip opens with 12 x 10 = 120 workers. 130 and 140 workers need chips with 14 Tensix
+columns and were not run.
 
 2. Golden mode (every hash tile of 3 nonces, both slots, against the reference model)
 
@@ -128,3 +131,36 @@ After the configuration-error changes: a 5-minute run of the same kind, 3 shares
 0 stale, 0 locally invalid, 7 of 7 completeness checks equal, 92.7 T MAC/s effective, exit code 0. PEARL_NCORES=120
 under the supervisor: the miner exited with code 6 two seconds after start (device closed), the supervisor disabled the
 chip at once with the message in the status screen and did not restart it.
+
+6. 120 workers with Ethernet dispatch (tt-metal with patches/tt-metal-blackhole-eth-dispatch.patch)
+
+One P300c chip (chip 0 of the box for the mining runs), firmware 19.15.0.0, tt-metal upstream b0eb80aa with the
+unrelated ttnn kernel fix and this repository's patch; this repository's device code. Layout at open: "12 x 10 = 120 workers
+(device grid 12 x 10), Ethernet dispatch, NoC columns 1..7,10..14, A' multicast: one rectangle per row over columns
+1..14 (non-Tensix columns 8,9 between the runs)".
+
+Golden mode, 4 panels (n 46080), 3 nonces each:
+kernel / switches              rect       m    result
+0.2.0                          one        128  3 / 3 ok
+0.2.0                          one        256  3 / 3 ok
+0.1.0                          per run    128  3 / 3 ok
+0.1.0                          per run    256  3 / 3 ok
+0.2.0, PB_ONERECT=1            one        256  3 / 3 ok
+0.2.0, PB_ONERECT=0            per run    256  3 / 3 ok
+0.2.0, PB_BMASK=-2 (control)   one        128  0 / 3 ok (must fail: fails)
+Tensix dispatch on the same tree (11 x 10 = 110, n 42240, m 256): 3 / 3 ok.
+
+Offline mining: miner/bench/kernel_ab.sh on one chip, 8 minutes per arm, the first 120 s discarded, both orders
+(order 1: Tensix then Ethernet; order 2: Ethernet then Tensix); evaluated with miner/bench/py/kernel_ab_summary.py.
+A' upload = median host-to-device write per pass after 120 s (it overlaps the running pass).
+
+order  dispatch  workers  T MAC/s  M cycles/pass  aiclk MHz  W (core)  ASIC C  passes  energy per MAC  A' upload
+1      Tensix    110        95.74          205.1        868     124.5    58.0  1522    1.300 pJ        12.5 ms
+1      Ethernet  120        97.84          205.1        813     124.1    59.0  1426    1.268 pJ        13.9 ms
+2      Ethernet  120        97.80          205.1        813     124.3    59.2  1426    1.271 pJ        14.4 ms
+2      Tensix    110        95.37          205.1        865     124.4    59.4  1516    1.304 pJ        12.5 ms
+
+Ethernet over Tensix dispatch: +2.2 % (order 1) and +2.6 % (order 2) T MAC/s at the same core power; the cycles per
+pass are unchanged and the clock at the power limit is 6 % lower. Shares 159 to 184 per run, every one accepted by
+the official verifier with the device hash equal to the reference model, every control share rejected; 19 to 21
+completeness checks per run, all equal. No hangs.

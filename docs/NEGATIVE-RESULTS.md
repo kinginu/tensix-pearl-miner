@@ -57,7 +57,7 @@ On Wormhole, cycle savings at the 85 W cap are almost cancelled by a lower clock
 
 ## Larger grid
 
-The P300c chip reports 12 x 10 Tensix cores, of which 11 x 10 are workers with the default (Tensix) dispatch. Ethernet dispatch could free the 12th column. Under the power cap more cores mostly mean a lower clock, so the estimated gain is a few % at most. The miner has the option (`PB_DISPATCH_ETH=1`), but tt-metal refuses it on the P300c (its core descriptor lists 14 Ethernet dispatch cores, the chip has 12), so it could not be measured here. (On Wormhole, Ethernet dispatch is required for the R chip and is the default.)
+The P300c chip reports 12 x 10 Tensix cores, of which 11 x 10 are workers with the default (Tensix) dispatch. Ethernet dispatch could free the 12th column. Under the power cap more cores mostly mean a lower clock, so the gain is small: with the miner's `PB_DISPATCH_ETH=1` and a patched tt-metal ([patches/README.md](../patches/README.md); stock tt-metal cannot open a Blackhole chip with Ethernet dispatch), 120 workers mined 2.2-2.6 % faster than 110 on one P300c chip at the same 124 W, at 813 instead of about 866 MHz ([results/grids/blackhole.txt](../results/grids/blackhole.txt)). (On Wormhole, Ethernet dispatch is required for the R chip and is the default.)
 
 ## Official gateway pool mode
 

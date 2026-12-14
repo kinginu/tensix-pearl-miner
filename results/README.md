@@ -8,7 +8,7 @@ Since version 0.2.0 the summaries quote per-chip kernel figures as the all-chip 
 | `gpu_reference.csv` | third-party GPU hashrate and power, one row per source, with URL and fetch date |
 | `network.csv` | difficulty, block reward, price used for the revenue figure and the README's revenue line |
 | `kernel-versions/blackhole.txt` | the reference metric: kernel 0.1.0 and 0.2.0 on each of 4 Blackhole chips, per-chip table and averages |
-| `grids/blackhole.txt` | Blackhole grids: tt-metal's refusal of Ethernet dispatch on the P300c, golden mode on 110 cores and on reduced grids (both kernels, `PB_W6`, `PB_ONERECT` and its fallback, must-fail controls), offline mining at 110 cores against the 0.2.0 reference, the staged start's power trace |
+| `grids/blackhole.txt` | Blackhole grids: Ethernet dispatch (stock tt-metal's failure, 120 workers with the patch: golden mode and offline mining against 110), golden mode on 110 cores and on reduced grids (both kernels, `PB_W6`, `PB_ONERECT` and its fallback, must-fail controls), offline mining at 110 cores against the 0.2.0 reference, the staged start's power trace |
 | `kernel-versions/golden.txt` | golden mode of both kernel versions on Blackhole, and of the 0.2.0 host code and the ported switches on one Wormhole chip, with the must-fail control |
 | `pool/stability-v020-50h.txt` | kernel 0.2.0 on a pool for 50.4 h on two chips: shares, completeness checks |
 | `single-chip/summary-12min.txt` | historical (kernel 0.1.0, one chip): 92.3 TH/s over 12 min, 256 / 256 shares, completeness checks |
