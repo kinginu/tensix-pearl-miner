@@ -90,14 +90,33 @@ int pb_selftest_bfp8(uint32_t seed) {
 }
 
 // cfg: m, P, D, PF, G, APT, RPS, KGT, MAXHITS, VSTRIDE, NOREL, LBH, PACE; info out: ncores, NX, NY, n, mhz*1000, dram MB
+// Kernel switches (environment, see wormhole/README.md). An unset switch takes the Wormhole default (all on);
+// PB_KERNEL=0.1.0 or 0.2.0 makes every default 0, the kernel of those releases.
+struct WhSwitches {
+    uint32_t fold, ho, defer, bstg, w6;
+};
+WhSwitches g_wsw{};
+
+uint32_t wsw_env(const char* name, uint32_t def) {
+    if (const char* e = std::getenv(name)) return (uint32_t)atoi(e);
+    const char* k = std::getenv("PB_KERNEL");
+    return k ? 0u : def;
+}
+
 int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     S = new State();
     Cfg& c = S->c;
     c = Cfg{cfg[0], cfg[1], cfg[2], cfg[3], cfg[4], cfg[5], cfg[6], cfg[7], cfg[8], cfg[9], cfg[10], cfg[11], cfg[12], 3, 128};
     const uint32_t KB = 4, AB = 1088, BB = 1088, Mt = c.m / 32, nRB = Mt / 2;
-    for (const char* v : {"PB_KERNEL", "PB_ONERECT"})
-        if (std::getenv(v)) fprintf(stderr, "pb_open: %s is a Blackhole kernel switch; ignored on Wormhole\n", v);
-    if (const char* f = std::getenv("PB_FOLD"); f && atoi(f) != 0 && atoi(f) != 3) {
+    if (std::getenv("PB_ONERECT")) fprintf(stderr, "pb_open: PB_ONERECT is a Blackhole kernel switch; ignored on Wormhole\n");
+    if (const char* k = std::getenv("PB_KERNEL"); k && std::string(k) != "0.1.0" && std::string(k) != "0.2.0") {
+        fprintf(stderr, "pb_open: PB_KERNEL on Wormhole must be 0.1.0 or 0.2.0 (or unset), not '%s'\n", k);
+        return -5;
+    }
+    WhSwitches& w = g_wsw;
+    w.fold = wsw_env("PB_FOLD", 3); w.ho = wsw_env("PB_HO", 1) ? 1 : 0; w.defer = wsw_env("PB_DEFER", 1) ? 1 : 0;
+    w.bstg = wsw_env("PB_BSTG", 1) ? 1 : 0;
+    if (w.fold != 0 && w.fold != 3) {
         fprintf(stderr, "pb_open: PB_FOLD on Wormhole takes 0 or 3\n");
         return -5;
     }
@@ -138,8 +157,15 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
             return -11;
         }
     }
-    if (std::getenv("PB_W6") && atoi(std::getenv("PB_W6")))
-        for (uint32_t i = 0; i < nchips; i++) if (S->pc[i] % 2) return -7;   // W6: an even panel count on every chip
+    // PB_W6 needs an even panel count on every chip: unset, it is on only then; set to 1 otherwise, pb_open refuses
+    bool even = true;
+    for (uint32_t i = 0; i < nchips; i++) even = even && S->pc[i] % 2 == 0;
+    w.w6 = wsw_env("PB_W6", even ? 1 : 0) ? 1 : 0;
+    if (w.w6 && !even) {
+        fprintf(stderr, "pb_open: PB_W6=1 needs an even panel count on every chip of the mesh (PB_PSPLIT)\n");
+        S->mesh->close();
+        return -7;
+    }
     S->p0.assign(nchips, 0);
     for (uint32_t i = 1; i < nchips; i++) S->p0[i] = S->p0[i - 1] + S->pc[i - 1];
     const uint32_t pmax = *std::max_element(S->pc.begin(), S->pc.end());
@@ -180,8 +206,8 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
       for (uint32_t chip = 0; chip < nchips; chip++) {
         Program program = CreateProgram();
         auto cb = [&](uint32_t id, uint32_t pages, uint32_t page, DataFormat f) { CreateCircularBuffer(program, crs, CircularBufferConfig((uint64_t)pages * page, {{id, f}}).set_page_size(id, page)); };
-        // PB_W6=1 (kernels/w6.h): three B' panel slots and a half-size A' ring
-        const bool w6 = std::getenv("PB_W6") && atoi(std::getenv("PB_W6"));
+        // PB_W6 (kernels/w6.h): three B' panel slots and a half-size A' ring
+        const bool w6 = w.w6;
         cb(cb_b, (w6 ? 3 : 2) * c.Kt * c.CT, BB, DataFormat::Bfp8_b);
         cb(cb_a, c.D * c.G * (w6 ? 1 : 2) * KB, AB, DataFormat::Bfp8_b);
         cb(cb_j, 2, 4096, DataFormat::Float32);
@@ -197,13 +223,11 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         const std::string kd = std::string(kdir) + "/";
         std::map<std::string, std::string> dmdef;
         if (std::getenv("PEARL_NOHASH")) dmdef["PB_NOHASH"] = "1";
-        // kernel switches ported from Blackhole (default off): PB_HO, PB_DEFER (compute), PB_BSTG (writer)
-        auto on = [](const char* v) { const char* e = std::getenv(v); return e && atoi(e) != 0; };
         std::map<std::string, std::string> cdef;
-        if (on("PB_HO")) cdef["PB_HO"] = "1";
-        if (on("PB_DEFER")) cdef["PB_DEFER"] = "1";
-        if (std::getenv("PB_FOLD") && atoi(std::getenv("PB_FOLD")) == 3) cdef["PB_FOLD"] = "3";
-        if (on("PB_BSTG")) dmdef["PB_BSTG"] = "1";
+        if (w.ho) cdef["PB_HO"] = "1";
+        if (w.defer) cdef["PB_DEFER"] = "1";
+        if (w.fold == 3) cdef["PB_FOLD"] = "3";
+        if (w.bstg) dmdef["PB_BSTG"] = "1";
         if (w6) { dmdef["PB_W6"] = "1"; cdef["PB_W6"] = "1"; }
         auto reader = CreateKernel(program, kd + "reader.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_0, .noc = NOC::RISCV_0_default, .compile_args = rct, .defines = dmdef});
         auto writer = CreateKernel(program, kd + "writer.cpp", crs, DataMovementConfig{.processor = DataMovementProcessor::RISCV_1, .noc = NOC::RISCV_1_default, .compile_args = wct, .defines = dmdef});
@@ -348,9 +372,8 @@ uint32_t pb_hit_page_bytes() { return S->HP; }
 
 // The kernel switches pb_open used, as "NAME=VALUE ..." (for logs and result files).
 int pb_switches(char* out, uint32_t n) {
-    auto on = [](const char* v) { const char* e = std::getenv(v); return e && atoi(e) != 0 ? 1 : 0; };
-    const char* f = std::getenv("PB_FOLD");
-    return snprintf(out, n, "PB_FOLD=%d PB_HO=%d PB_DEFER=%d PB_BSTG=%d PB_W6=%d", f ? atoi(f) : 0, on("PB_HO"), on("PB_DEFER"), on("PB_BSTG"), on("PB_W6"));
+    const WhSwitches& w = g_wsw;
+    return snprintf(out, n, "PB_FOLD=%u PB_HO=%u PB_DEFER=%u PB_BSTG=%u PB_W6=%u", w.fold, w.ho, w.defer, w.bstg, w.w6);
 }
 
 int pb_close() {

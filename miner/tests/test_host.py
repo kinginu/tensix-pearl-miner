@@ -66,8 +66,8 @@ def test_supervisor_help_runs():
     assert r.returncode == 0 and "--allow-holder" in r.stdout
 
 
-@pytest.mark.parametrize("arch,g", [("blackhole", 4), ("wormhole", 8)])
-def test_architecture_selection(arch, g):
+@pytest.mark.parametrize("arch,g,kernel", [("blackhole", 4, None), ("wormhole", 4, None), ("wormhole", 8, "0.2.0")])
+def test_architecture_selection(arch, g, kernel):
     """PEARL_ARCH picks the device directory and the device defaults (fresh interpreter per arch); the core count is
     not assumed (it comes from the opened device)."""
     code = ("import pbcommon as p, os; "
@@ -75,6 +75,10 @@ def test_architecture_selection(arch, g):
     env = dict(os.environ, PEARL_ARCH=arch)
     env.pop("PEARL_NCORES", None)
     env.pop("PB_DISPATCH_ETH", None)
+    env.pop("PB_W6", None)
+    env.pop("PB_KERNEL", None)
+    if kernel:   # a release kernel on Wormhole: no W6, so A' transfers of 8 chunks
+        env["PB_KERNEL"] = kernel
     r = subprocess.run([sys.executable, "-c", code], cwd=PY, env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout.split() == [arch, "None", str(g), f"{arch}/kernels", f"{arch}/build/libpbminer.so"]
