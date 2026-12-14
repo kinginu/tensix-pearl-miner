@@ -55,7 +55,7 @@ ARCH = os.environ.get("PEARL_ARCH", "blackhole")
 for c in CHIPS:
     if os.path.exists(os.path.join(L, f"chip{c}", "HOLD")):
         print(f"  chip {c} is held (chip{c}/HOLD)")
-print(f"{'chip' if ARCH == 'blackhole' else 'board':>5} {'state':>9} {'pid':>8} {'run':>4} {'T MAC/s 10m':>11} {'eff':>6} {'shares':>6} {'acc':>5} {'rej':>4} {'stale':>5} {'ASIC C':>6} {'MHz':>5} {'W':>5}  heartbeat")
+print(f"{'chip' if ARCH == 'blackhole' else 'board':>5} {'state':>9} {'pid':>8} {'run':>4} {'T MAC/s 10m':>11} {'eff':>6} {'shares':>6} {'acc':>5} {'rej':>4} {'stale':>5} {'ASIC C':>6} {'MHz':>5} {'W':>5} {'cores':>5}  heartbeat")
 tot10 = 0.0
 for chip in CHIPS:
     hb = load(os.path.join(L, f"chip{chip}", "heartbeat.json")) or {}
@@ -86,7 +86,7 @@ for chip in CHIPS:
     print(f"{chip:>5} {sc.get('state', '-'):>9} {str(sc.get('pid') or '-'):>8} {sc.get('restarts', 0):>4} "
           f"{r10s:>11} {effs:>6} {hb.get('shares', '-'):>6} "
           f"{pc.get('accepted', 0):>5} {pc.get('rejected', 0):>4} {pc.get('stale', 0):>5} {(T / 1000 if T else 0):>6.1f} {str(mhz or '-'):>5} "
-          f"{(P / 1e6 if P else 0):>5.0f}  {hb.get('state', '-') if hb else '-'} {age(hb.get('t')) if hb else ''} {sc.get('note', '')}")
+          f"{(P / 1e6 if P else 0):>5.0f} {str(hb.get('ncores') or '-'):>5}  {hb.get('state', '-') if hb else '-'} {age(hb.get('t')) if hb else ''} {sc.get('note', '')}")
 print(f"box: {tot10:.1f} T MAC/s (sum of fresh 10-minute chip rates)")
 addr = None
 if CFG and os.path.exists(CFG):

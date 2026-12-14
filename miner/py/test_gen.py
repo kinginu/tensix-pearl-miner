@@ -10,12 +10,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pbcommon as pc  # noqa: E402
 
 pg = pc.pg
+NC = int(os.environ.get("PEARL_NCORES") or 110)   # any core count works here (no device); default: the 11 x 10 grid
 lib = pc.load_lib(sys.argv[1] if len(sys.argv) > 1 else os.path.join(pc.ROOT, "common", "build_gen", "libpbgen.so"))
 
 
 def check_small():
     m, P = 64, 1
-    n = pc.n_for_panels(P)
+    n = pc.n_for_panels(P, NC)
     hdr = pc.synthetic_header(7, 0, 0x66666666)
     job = pc.Job(hdr, m, n)
     ctr = 12345
@@ -58,7 +59,7 @@ def speed():
             lib.pb_gen_a(b"\x01" * 32, m, pc.DPL, pc.R, pc.APT, pc.RPS, pc.ptr(at), None, nth)
             print(f"gen_a m {m} threads {nth}: {1e3 * (time.time() - t0):.1f} ms")
     for P in (32,):
-        n = pc.n_for_panels(P)
+        n = pc.n_for_panels(P, NC)
         bt = np.zeros(pc.b_tiles_bytes(n), np.uint8)
         for nth in (4, 8, 12):
             t0 = time.time()

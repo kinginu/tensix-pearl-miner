@@ -13,6 +13,10 @@
 #include "../../common/hashing.h"
 #include "w6.h"
 
+#ifndef PB_RAMP
+#define PB_RAMP 0
+#endif
+
 void kernel_main() {
     constexpr uint32_t cb_a = get_compile_time_arg_val(0), AB = get_compile_time_arg_val(1), Kt = get_compile_time_arg_val(2);
     constexpr uint32_t nRB = get_compile_time_arg_val(3), KB = get_compile_time_arg_val(4), P = get_compile_time_arg_val(5);
@@ -68,6 +72,15 @@ void kernel_main() {
         noc_async_write_barrier();
         return;
     }
+#if PB_RAMP
+    if (sender) {   // staged start: grid row y starts its A' stream y x step cycles late (step: parameter page 1)
+        noc_async_read_page(1, qacc, (uint32_t)h.jbuf);
+        noc_async_read_barrier();
+        const uint64_t wait = (uint64_t)(core_idx / nrecv) * h.jbuf[0];
+        uint64_t waited = 0;
+        for (uint32_t last = *clk; waited < wait;) { const uint32_t now = *clk; waited += now - last; last = now; }
+    }
+#endif
     const uint64_t ready_noc = get_noc_addr(sx, sy, (uint32_t)a_ready);
     uint32_t pages = 0, tc = 0, tf = f0;   // state pages done, device tile and face within the current page
     auto hash_one = [&]() {   // one face per call (faces f0 .. 3), so the A hand-over is never held up for long

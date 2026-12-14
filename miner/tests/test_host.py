@@ -66,18 +66,41 @@ def test_supervisor_help_runs():
     assert r.returncode == 0 and "--allow-holder" in r.stdout
 
 
-@pytest.mark.parametrize("arch,ncores,g", [("blackhole", 110, 4), ("wormhole", 64, 8)])
-def test_architecture_selection(arch, ncores, g):
-    """PEARL_ARCH picks the device directory, the core count and the device defaults (fresh interpreter per arch)."""
+@pytest.mark.parametrize("arch,g", [("blackhole", 4), ("wormhole", 8)])
+def test_architecture_selection(arch, g):
+    """PEARL_ARCH picks the device directory and the device defaults (fresh interpreter per arch); the core count is
+    not assumed (it comes from the opened device)."""
     code = ("import pbcommon as p, os; "
-            "print(p.ARCH, p.NCORES, p.DEV_DEFAULTS['G'], os.path.relpath(p.KERNEL_DIR, p.ROOT), os.path.relpath(p.DEFAULT_LIB, p.ROOT))")
+            "print(p.ARCH, p.NCORES_EXPECTED, p.DEV_DEFAULTS['G'], os.path.relpath(p.KERNEL_DIR, p.ROOT), os.path.relpath(p.DEFAULT_LIB, p.ROOT))")
     env = dict(os.environ, PEARL_ARCH=arch)
     env.pop("PEARL_NCORES", None)
     env.pop("PB_DISPATCH_ETH", None)
     r = subprocess.run([sys.executable, "-c", code], cwd=PY, env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == [arch, str(ncores), str(g), f"{arch}/kernels", f"{arch}/build/libpbminer.so"]
+    assert r.stdout.split() == [arch, "None", str(g), f"{arch}/kernels", f"{arch}/build/libpbminer.so"]
     assert os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(HERE)), arch, "kernels"))
+
+
+@pytest.mark.parametrize("ncores", [64, 90, 99, 110, 120, 130, 140])
+def test_panel_arithmetic_any_grid(ncores):
+    """n, B' size and the default share-bound rate follow the device's core count; nothing assumes 110."""
+    import pbcommon as pbc
+    n = pbc.n_for_panels(32, ncores)
+    assert n == ncores * pbc.CT * 32 * 32 and n % 32 == 0 and (n // 32) % pbc.CT == 0
+    assert pbc.b_tiles_bytes(n) == (pbc.DPL // 32) * (n // 32) * pbc.TILE_B
+    if pbc.NOMINAL_TMACS_CORE:
+        assert abs(pbc.nominal_tmacs(ncores) - pbc.NOMINAL_TMACS_CORE * ncores) < 1e-9
+
+
+def test_pearl_ncores_must_match_the_device():
+    code = "import pbcommon as p; print(p.check_ncores(110) is None, p.check_ncores(120) is None, 'PEARL_NCORES=110' in (p.check_ncores(120) or ''))"
+    env = dict(os.environ, PEARL_ARCH="blackhole", PEARL_NCORES="110")
+    r = subprocess.run([sys.executable, "-c", code], cwd=PY, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split() == ["True", "False", "True"]
+    env.pop("PEARL_NCORES")
+    r = subprocess.run([sys.executable, "-c", "import pbcommon as p; print(p.check_ncores(140))"], cwd=PY, env=env, capture_output=True, text=True)
+    assert r.stdout.split() == ["None"]
 
 
 def _fake_sysfs(tmp_path, card):

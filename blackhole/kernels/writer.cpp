@@ -34,8 +34,8 @@ void kernel_main() {
     constexpr uint32_t T1H = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 2);
     constexpr uint32_t cb_t1 = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 3);
     constexpr uint32_t T1HN = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 4);   // the same on non-leaders
-    // BSTG: each core shifts its paced B' page loads by its own share of the pace interval, so the 110 cores do not
-    // issue the same page of their panels at the same moment (that burst holds up the A' fetches)
+    // BSTG: each core shifts its paced B' page loads by its own share of the pace interval, so the cores do not issue
+    // the same page of their panels at the same moment (that burst holds up the A' fetches)
     constexpr uint32_t BSTG = get_compile_time_arg_val(q_args.next_compile_time_args_offset() + 5);
     constexpr uint32_t NCH = Kt / KB, CH = (PB_W6 ? 1 : 2) * KB, CHT = G * CH, TOTAL0 = P * nRB * NCH / G, PANEL = Kt * CT;
     constexpr uint32_t TOTAL = (PWR & 2) ? (D < TOTAL0 ? D : TOTAL0) : TOTAL0;   // A fetches (2: the first ring fill only)
@@ -114,7 +114,7 @@ void kernel_main() {
     // only after PACE * q more state pages, which spreads the loads of all cores over the panel instead of a burst.
     uint32_t issued = 0, pushed = 0, t_issue = 0, inflight_cycles = 0, t_lastpush = 0, tb = 0, q = 0, pg0 = 0, l1p = 0, pgc = 0;
     bool loading = false, page_inflight = false;
-    const uint32_t bstg = BSTG ? ((core_idx * 3) % 32) * PACE / 32 : 0u;   // distinct within a grid row of 11
+    const uint32_t bstg = BSTG ? ((core_idx * 3) % 32) * PACE / 32 : 0u;   // distinct for any 32 consecutive cores
     auto panel = [&]() {
         if (page_inflight) {
             if (!ncrisc_noc_read_with_transaction_id_flushed(noc_index, PTRID)) return;

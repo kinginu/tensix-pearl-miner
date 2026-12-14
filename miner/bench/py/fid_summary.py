@@ -18,7 +18,8 @@ for D in sys.argv[1:]:
     env = open(os.path.join(D, "env.txt")).read().split()
     fid, krep = env[0], int(env[1])
     m, n = R[0]["m"], R[0]["n"]
-    P, nRB, NCH, RT, CT = n // (110 * 96), m // 64, 32, 2, 3
+    nc = start.get("ncores") or 110   # logs written before the start record had ncores: the 11 x 10 grid
+    P, nRB, NCH, RT, CT = n // (nc * 96), m // 64, 32, 2, 3
     pass_s = st.mean(r["host_interval_us"] for r in R) / 1e6
     cyc = st.median(r["dev_us"] for r in R) * 1350
     ksteps_core = P * nRB * NCH * RT * CT * krep
@@ -29,9 +30,9 @@ for D in sys.argv[1:]:
     k = len(T)
     f, W, A, V, tmax = (sum(r[0] for r in T) / k, sum(r[1] for r in T) / k / 1e6, sum(r[2] for r in T) / k / 1e3,
                         sum(r[3] for r in T) / k, max(r[4] for r in T) / 1e3)
-    ks = 110 * ksteps_core / pass_s
+    ks = nc * ksteps_core / pass_s
     mv = ks * 16 * PH[fid]
-    ch = 110 * tilechunks_core / pass_s
+    ch = nc * tilechunks_core / pass_s
     base = base or ch
     print(f"{os.path.basename(D):10s} {fid:5s} {krep:>4} {len(R):>6} {f:6.0f} {V:5.0f} {W:8.1f} {A:6.0f} {tmax:5.1f} {pass_s * 1e3:8.1f}  {ch / 1e9:10.3f} G  "
           f"{ks / 1e9:10.3f} G  {mv / 1e12:10.3f} T  {cyc / ksteps_core:8.2f}  {cyc / tilechunks_core:10.1f}  {W / mv * 1e12:7.1f} pJ  {ch / base:6.3f}")

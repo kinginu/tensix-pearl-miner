@@ -59,11 +59,38 @@ class Device:
         info = np.zeros(8, np.uint32)
         rc = L.pb_open(pc.ptr(arr), pc.KERNEL_DIR.encode(), pc.ptr(info))
         if rc:
-            raise RuntimeError(f"pb_open failed {rc}")
+            raise RuntimeError(f"pb_open failed {rc}: {pc.PB_OPEN_ERRORS.get(rc, 'see the message above')}")
         self.ncores, self.nx, self.ny, self.n, self.mhz, self.dram_mb = int(info[0]), int(info[1]), int(info[2]), int(info[3]), info[4] / 1000, int(info[5])
         self.nchips = max(1, int(info[6]))   # the Wormhole library can drive a mesh of chips in one process
         self.ncores_chip = self.ncores
         self.ncores = self.ncores_chip * self.nchips   # hit and profile pages are concatenated chip by chip
+        self.layout = f"{self.nx} x {self.ny} workers" + (f" x {self.nchips} chips" if self.nchips > 1 else "")
+        if hasattr(L, "pb_layout"):   # grid, dispatch and multicast layout as chosen by the library
+            buf = ctypes.create_string_buffer(512)
+            L.pb_layout.argtypes = [ctypes.c_char_p, U32]
+            L.pb_layout(buf, 512)
+            self.layout = buf.value.decode()
+        err = pc.check_ncores(self.ncores, self.layout)
+        if err:
+            L.pb_close()
+            raise SystemExit(f"device opened and closed again: {err}")
+        if self.n != pc.n_for_panels(cfg["P"], self.ncores):
+            L.pb_close()
+            raise SystemExit(f"device opened and closed again: n {self.n} is not {self.ncores} cores x {pc.CT * 32} x {cfg['P']} panels")
+        # PB_RAMP_MS: staged start, rows brought into load one by one over that time (ramp_step)
+        self.ramp_ms = float(os.environ.get("PB_RAMP_MS") or 0)
+        if self.ramp_ms > 0:
+            if not hasattr(L, "pb_set_ramp"):
+                L.pb_close()
+                raise SystemExit("PB_RAMP_MS is set but this device library has no staged start")
+            L.pb_set_ramp.argtypes = [U32]
+            L.pb_set_ramp.restype = ctypes.c_int
+        self.ramp_t0 = None
+        self.ramp_used = [0, 0]   # row step of the pass in each slot
+        # one grid row's work per pass in wall-clock cycles: a first estimate of ~33 cycles per tile-matmul, then measured
+        self.ramp_row = 33.0 * (cfg["m"] // 32) * 128 * pc.CT * cfg["P"]
+        self.ramp_log = []
+        self.inflight, self.t_idle = 0, None   # passes queued, and when the device last ran out of them
         self.has_tel = hasattr(L, "pb_tel")         # firmware telemetry through the library (Wormhole only)
         if self.has_tel:
             L.pb_tel.argtypes = [P]
@@ -87,12 +114,33 @@ class Device:
         n = self.lib.pb_tel(pc.ptr(out))
         return [dict(zip(self.TEL_KEYS, out[8 * i: 8 * i + 8].tolist())) for i in range(n)]
 
+    def ramp_step(self) -> int:
+        """Row start step s (cycles) of the next pass: row y starts y s late, so about T / s rows (T: one row's work)
+        run at once; s = T (1 - f) / (f NY) at the elapsed fraction f of PB_RAMP_MS (blackhole/README.md)."""
+        if self.ramp_ms <= 0 or self.ny < 2:
+            return 0
+        now = time.time()
+        if self.ramp_t0 is None or (self.inflight == 0 and self.t_idle is not None and now - self.t_idle > 2):
+            self.ramp_t0 = now
+        f = (now - self.ramp_t0) * 1e3 / self.ramp_ms
+        if f >= 1:
+            return 0
+        f = max(f, 1e-6)
+        return int(min(self.ramp_row, self.ramp_row * (1 - f) / (f * self.ny)))
+
     def submit(self, slot, a_tiles, key: bytes, bound: int) -> float:
+        if self.ramp_ms > 0:
+            s = self.ramp_step()
+            self.ramp_used[slot] = s
+            self.lib.pb_set_ramp(s)
+            if s or (self.ramp_log and self.ramp_log[-1][1]):
+                self.ramp_log.append((round(time.time() - self.ramp_t0, 3), s))
         par = np.zeros(16, np.uint32)
         par[:8] = np.frombuffer(key, "<u4")
         par[8:] = u256_words(bound)
         t = np.zeros(2)
         rc = self.lib.pb_submit(slot, pc.ptr(a_tiles), pc.ptr(par), pc.ptr(t))
+        self.inflight += 1
         if rc:   # refused before anything was dispatched (e.g. the CB region check): close cleanly
             # exit code 5, not 3: the supervisor reads 3 as a pool halt and would restart without counting a failure
             log_event(f"pb_submit rc {rc}: closing the device")
@@ -106,7 +154,14 @@ class Device:
         rc = self.lib.pb_collect(slot, pc.ptr(self.hits[slot]), pc.ptr(self.prof[slot]), timeout_s, pc.ptr(t))
         if rc:
             hang_exit(f"pass on slot {slot} did not finish within {timeout_s} s")
-        return float(t[0]), self.parse_hits(slot), self.parse_prof(slot)
+        self.inflight -= 1
+        if self.inflight == 0:
+            self.t_idle = time.time()
+        prof = self.parse_prof(slot)
+        if self.ramp_used[slot]:
+            # measured row work: the pass less the stagger of its last row
+            self.ramp_row = max(1.0, prof["dev_us"] * self.mhz - (self.ny - 1) * self.ramp_used[slot])
+        return float(t[0]), self.parse_hits(slot), prof
 
     def parse_hits(self, slot):
         h = self.hits[slot].reshape(2 * self.ncores, self.hp // 4)
@@ -306,7 +361,8 @@ def run_mine(dev: Device, args, out, logdir):
                               share_nbits=hex(share_nbits), share_bound=hex(share_bound), p_share_tile=(share_bound + 1) / 2 ** 256,
                               loose_bound=hex(loose_bound), check_every=args.check_every, job_seconds=args.job_seconds,
                               minutes=args.minutes, macs_pass=macs_pass, tiles_pass=tiles_pass, aiclk_mhz=dev.mhz,
-                              a_threads=args.a_threads, b_threads=args.b_threads, version=pc.VERSION, switches=dev.switches)) + "\n")
+                              a_threads=args.a_threads, b_threads=args.b_threads, version=pc.VERSION, switches=dev.switches,
+                              layout=dev.layout, nominal_tmacs=args.nominal_tmacs, ramp_ms=dev.ramp_ms)) + "\n")
     bbuf = np.zeros(pc.b_tiles_bytes(dev.n), np.uint8)
     gen = Gen(dev, args.m, args.a_threads)
     rng = np.random.default_rng(args.run_seed)
@@ -400,6 +456,8 @@ def run_mine(dev: Device, args, out, logdir):
     summ = dict(kind="summary", wall0=wall0, wall_s=wall, chip_tag=pc.CHIP_TAG, jobs=jidx, **tot, macs_valid=tot["tiles_valid"] * pc.HW * pc.DPL,
                 eff_hs_valid=tot["tiles_valid"] * pc.HW * pc.DPL / wall, eff_hs_all=tot["tiles_all"] * pc.HW * pc.DPL / wall,
                 expected_shares=tot["tiles_all"] * (share_bound + 1) / 2 ** 256, miner_cpu_s=cpu, miner_cores=cpu / wall)
+    if dev.ramp_log:   # staged start: (seconds since the first submit, row step in cycles) per pass
+        out.write(json.dumps(dict(kind="ramp", ramp_ms=dev.ramp_ms, steps=dev.ramp_log)) + "\n")
     out.write(json.dumps(summ) + "\n")
     print(json.dumps(summ), flush=True)
     vq.put(("stop",))
@@ -420,7 +478,8 @@ def main():
     ap.add_argument("--minutes", type=float, default=10)
     ap.add_argument("--job-seconds", type=float, default=190)
     ap.add_argument("--share-interval", type=float, default=3.0, help="target seconds per share at --nominal-tmacs")
-    ap.add_argument("--nominal-tmacs", type=float, default=137.4)
+    ap.add_argument("--nominal-tmacs", type=float, default=None, help="expected T MAC/s of the unit for the share bound (default: from the core count)")
+    ap.add_argument("--nominal-tmacs-core", type=float, default=None, help="the same per worker core, times the device's core count")
     ap.add_argument("--check-every", type=int, default=0)
     ap.add_argument("--check-rows", type=int, default=4, help="hash rows (16 rows each) recomputed per check nonce")
     ap.add_argument("--check-threads", type=int, default=4)
@@ -449,7 +508,13 @@ def main():
     ap.add_argument("--logdir", default=os.path.join(pc.ROOT, "logs", "offline"))
     ap.add_argument("--tag", default="run")
     ap.add_argument("--lib", default=pc.DEFAULT_LIB)
+    ap.add_argument("--dispatch-eth", action="store_true", help="dispatch on Ethernet cores (sets PB_DISPATCH_ETH=1)")
+    ap.add_argument("--ramp-ms", type=float, default=None, help="staged start over this many ms (sets PB_RAMP_MS)")
     args = ap.parse_args()
+    if args.dispatch_eth:
+        os.environ["PB_DISPATCH_ETH"] = "1"
+    if args.ramp_ms is not None:
+        os.environ["PB_RAMP_MS"] = str(args.ramp_ms)
     os.makedirs(args.logdir, exist_ok=True)
     EVENTS = os.path.join(args.logdir, "events.log")
     if args.mode == "selftest":
@@ -468,9 +533,12 @@ def main():
     dev = Device(args.lib, cfg)
     print(f"tensix-pearl-miner {pc.VERSION}, {pc.ARCH}" + (f", kernel switches {dev.switches}" if dev.switches else ""), flush=True)
     print(f"device: {dev.ncores} cores ({dev.nx} x {dev.ny}), aiclk {dev.mhz:.0f} MHz, DRAM {dev.dram_mb} MB, n {dev.n}, open {time.time() - t0:.1f} s", flush=True)
-    assert dev.n == pc.n_for_panels(args.panels) or dev.ncores != pc.NCORES
+    print(f"layout: {dev.layout}" + (f"; staged start over {dev.ramp_ms:.0f} ms" if dev.ramp_ms > 0 else ""), flush=True)
+    if args.nominal_tmacs is None:
+        args.nominal_tmacs = args.nominal_tmacs_core * dev.ncores if args.nominal_tmacs_core else pc.nominal_tmacs(dev.ncores)
     out = open(os.path.join(args.logdir, f"{args.tag}.jsonl"), "a", buffering=1)
-    out.write(json.dumps(dict(kind="start", mode=args.mode, version=pc.VERSION, switches=dev.switches, argv=sys.argv, t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))) + "\n")
+    out.write(json.dumps(dict(kind="start", mode=args.mode, version=pc.VERSION, switches=dev.switches, layout=dev.layout, ncores=dev.ncores,
+                              ramp_ms=dev.ramp_ms, argv=sys.argv, t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))) + "\n")
     rc = 0
     if args.mode == "golden":
         rc = 0 if run_golden(dev, args, out) else 1
@@ -478,6 +546,8 @@ def main():
         run_timing(dev, args, out)
     else:
         run_mine(dev, args, out, args.logdir)
+    if dev.ramp_log:
+        print(f"staged start, row step per pass (s since the first submit, cycles): {dev.ramp_log}", flush=True)
     t0 = time.time()
     dev.lib.pb_close()
     print(f"closed in {time.time() - t0:.1f} s", flush=True)

@@ -37,11 +37,15 @@ if CHIP_TAG is not None:
 NONCE_SALT = [(b & 127) - 64 for b in bytes.fromhex(os.environ.get("PEARL_NONCE_SALT", ""))]
 assert len(NONCE_SALT) <= 16
 NONCE_LEN += len(NONCE_SALT)
-# Worker cores per chip: Blackhole 11 x 10 with Tensix dispatch; Wormhole 8 x 8 with Ethernet dispatch (8 x 7 without)
-_WH_CORES = 64 if os.environ.get("PB_DISPATCH_ETH", "1") not in ("", "0") else 56
-NCORES = int(os.environ.get("PEARL_NCORES") or {"blackhole": 110, "wormhole": _WH_CORES}[ARCH])
+# Worker cores per process come from the opened device (the grid tt-metal reports). PEARL_NCORES, if set, is an
+# expectation that must match it (check_ncores).
+NCORES_EXPECTED = int(os.environ["PEARL_NCORES"]) if os.environ.get("PEARL_NCORES") else None
 # Per-architecture device settings: chunks per A' transfer (Wormhole: 8, from its configuration sweep)
 DEV_DEFAULTS = {"blackhole": dict(G=4), "wormhole": dict(G=8)}[ARCH]
+# Default rate that sets the offline share bound: per core on Blackhole (the 137.4 T MAC/s burst rate of an 11 x 10
+# grid at 1350 MHz, per core), a fixed total on Wormhole
+NOMINAL_TMACS_CORE = {"blackhole": 137.4 / 110, "wormhole": None}[ARCH]
+NOMINAL_TMACS_FIXED = 137.4
 CT = 3
 KGT = 16                    # K tiles per B' DRAM page (16 x 3 x 1088 = 52224 B)
 APT, RPS = 32, 5            # A' pages of 32 K tiles, odd row stride (as in the transcript grid)
@@ -50,8 +54,34 @@ CFG = pg.MiningConfig(k=K, r=R, rows=tuple(range(16)), cols=tuple(range(16)))
 HW = 256
 
 
-def n_for_panels(p: int) -> int:
-    return NCORES * CT * 32 * p
+def n_for_panels(p: int, ncores: int) -> int:
+    """Matrix width n of a pass: every worker core walks p panels of CT tile columns."""
+    return ncores * CT * 32 * p
+
+
+def check_ncores(ncores: int, grid: str = "") -> str | None:
+    """None if PEARL_NCORES is unset or equals the device's core count, else the error text."""
+    if NCORES_EXPECTED is None or NCORES_EXPECTED == ncores:
+        return None
+    return (f"PEARL_NCORES={NCORES_EXPECTED} but the device has {ncores} worker cores{' (' + grid + ')' if grid else ''}; "
+            "unset PEARL_NCORES to use the device's grid, or set it to the device's count")
+
+
+def nominal_tmacs(ncores: int) -> float:
+    """Default rate for the offline share bound (only the expected number of shares depends on it)."""
+    return NOMINAL_TMACS_CORE * ncores if NOMINAL_TMACS_CORE else NOMINAL_TMACS_FIXED
+
+
+# pb_open return codes (blackhole/dev.cpp, wormhole/dev.cpp)
+PB_OPEN_ERRORS = {
+    -2: "shape not supported (m, ring, chunk or page parameters)",
+    -3: "worker rows are not contiguous in NoC coordinates",
+    -4: "worker columns cannot be covered by the A' multicast rectangles",
+    -5: "invalid kernel switch",
+    -7: "PB_W6=1 needs an even panel count",
+    -8: "the buffers do not fit in device DRAM (use fewer --panels)",
+    -9: "tt-metal refused to open the device (see the message above)",
+}
 
 
 def nonce_bytes(counter: int) -> np.ndarray:

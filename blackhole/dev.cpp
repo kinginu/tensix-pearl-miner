@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <optional>
 #include <random>
@@ -16,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include <tt-metalium/allocator.hpp>
 #include <tt-metalium/host_api.hpp>
 #include <tt-metalium/device.hpp>
 #include <tt-metalium/distributed.hpp>
@@ -43,10 +45,48 @@ struct State {
     std::optional<distributed::MeshEvent> done[2];
     uint32_t ncores = 0, NX = 0, NY = 0, HP = 0, N = 0;
     double mhz = 0;
+    bool ramp = false;        // PB_RAMP_MS: a second parameter page carries the row start step
+    uint32_t ramp_step = 0;
+    std::string layout;       // grid, dispatch and multicast layout in effect (pb_layout)
 };
 State* S = nullptr;
 
 uint32_t hit_page(uint32_t maxhits) { return (4 * (1 + 10 * maxhits) + 63) / 64 * 64; }
+
+// Core kinds by coordinate from tt-metal's Blackhole soc descriptor: 1 Tensix, 2 another core (DRAM, router, ...).
+// Empty if the file cannot be read; path gets the file looked for (PB_SOC_DESC: another file, for tests).
+std::map<std::pair<uint32_t, uint32_t>, int> soc_cores(std::string& path) {
+    std::map<std::pair<uint32_t, uint32_t>, int> out;
+    std::string root;
+    for (const char* v : {"TT_METAL_RUNTIME_ROOT", "TT_METAL_HOME"})
+        if (const char* e = std::getenv(v); e && *e) { root = e; break; }
+    if (const char* e = std::getenv("PB_SOC_DESC"); e && *e) path = e;
+    else if (root.empty()) { path = "(TT_METAL_HOME not set)"; return out; }
+    else path = root + "/tt_metal/soc_descriptors/blackhole_140_arch.yaml";
+    std::ifstream f(path);
+    std::string line, key;
+    while (std::getline(f, line)) {
+        line = line.substr(0, line.find('#'));
+        if (!line.empty() && line[0] != ' ' && line[0] != '[' && line[0] != ']' && line.find(':') != std::string::npos) key = line.substr(0, line.find(':'));
+        const int kind = (key == "functional_workers" || key == "harvested_workers") ? 1
+                         : (key == "arc" || key == "pcie" || key == "dram" || key == "eth" || key == "router_only") ? 2 : 0;
+        if (!kind) continue;
+        for (size_t i = 0; i < line.size();) {   // entries are "X-Y"
+            if (!isdigit((unsigned char)line[i])) { i++; continue; }
+            size_t j = i;
+            uint32_t x = 0;
+            while (j < line.size() && isdigit((unsigned char)line[j])) x = 10 * x + (line[j++] - '0');
+            if (j + 1 < line.size() && line[j] == '-' && isdigit((unsigned char)line[j + 1])) {
+                uint32_t y = 0;
+                for (j++; j < line.size() && isdigit((unsigned char)line[j]); j++) y = 10 * y + (line[j] - '0');
+                int& v = out[{x, y}];
+                v = v == 1 ? 1 : kind;
+            }
+            i = j;
+        }
+    }
+    return out;
+}
 
 // Kernel switches (environment, see blackhole/README.md). An unset switch takes its default, which is the v0.2.0
 // kernel; PB_KERNEL=0.1.0 makes the default of every switch 0, the v0.1.0 kernel.
@@ -84,7 +124,8 @@ int pb_selftest_bfp8(uint32_t seed) {
     return memcmp(ref.data(), mine.data(), mine.size()) == 0 ? 0 : 1;
 }
 
-// cfg: m, P, D, PF, G, APT, RPS, KGT, MAXHITS, VSTRIDE, NOREL, LBH, PACE; info out: ncores, NX, NY, n, mhz*1000, dram MB
+// cfg: m, P, D, PF, G, APT, RPS, KGT, MAXHITS, VSTRIDE, NOREL, LBH, PACE; info out: ncores, NX, NY, n, mhz*1000, dram MB,
+// chips (1), flags (1 Ethernet dispatch, 2 one merged multicast rectangle per row). The grid is whatever tt-metal reports.
 int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     S = new State();
     Cfg& c = S->c;
@@ -113,50 +154,128 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     if (c.m % 64 || c.PF + 1 >= c.D || (c.Kt / KB) % c.G || c.APT % (4 * c.G) || c.Kt % c.APT || c.Kt % c.KGT) return -2;
     int dev_id = 0;
     if (const char* e = std::getenv("TT_DEV")) dev_id = atoi(e);
-    S->mesh = distributed::MeshDevice::create_unit_mesh(dev_id, DEFAULT_L1_SMALL_SIZE, DEFAULT_TRACE_REGION_SIZE, 2);
+    // PB_DISPATCH_ETH=1: dispatch on Ethernet cores, so the Tensix column tt-metal keeps for dispatch becomes workers
+    const bool eth = std::getenv("PB_DISPATCH_ETH") && atoi(std::getenv("PB_DISPATCH_ETH"));
+    try {
+        const DispatchCoreConfig dcc = eth ? DispatchCoreConfig{DispatchCoreType::ETH} : DispatchCoreConfig{};
+        S->mesh = distributed::MeshDevice::create_unit_mesh(dev_id, DEFAULT_L1_SMALL_SIZE, DEFAULT_TRACE_REGION_SIZE, 2, dcc);
+    } catch (const std::exception& e) {
+        fprintf(stderr, "pb_open: tt-metal refused to open the device with %s dispatch: %s\n", eth ? "Ethernet" : "Tensix", e.what());
+        return -9;
+    }
     auto& mesh = S->mesh;
+    auto fail = [&](int rc) { mesh->close(); mesh.reset(); return rc; };   // close what was opened before an error return
     S->mhz = mesh->get_devices()[0]->get_clock_rate_mhz();
     CoreCoord grid = mesh->compute_with_storage_grid_size();
     // PB_GRID_NX / PB_GRID_NY: optional smaller grid (power-limit experiments); default is the full worker grid
     auto lim = [](const char* v, uint32_t full) { const char* e = std::getenv(v); return e ? std::min<uint32_t>(full, atoi(e)) : full; };
     const uint32_t NX = lim("PB_GRID_NX", grid.x), NY = lim("PB_GRID_NY", grid.y), n_cores = NX * NY;
+    if (NX < 1 || NY < 1) return fail(-3);
     S->NX = NX; S->NY = NY; S->ncores = n_cores;
     const uint32_t N = n_cores * c.CT * 32 * c.P, Nt = N / 32, NG = Nt / c.CT, NPG = c.Kt / c.KGT, PB = c.KGT * c.CT * BB;
     S->N = N;
     info[0] = n_cores; info[1] = NX; info[2] = NY; info[3] = N; info[4] = (uint32_t)(S->mhz * 1000);
     info[5] = (uint32_t)((uint64_t)mesh->dram_size_per_channel() * mesh->num_dram_channels() >> 20);
+    info[6] = 1;
     CoreRangeSet crs(CoreRange({0, 0}, {NX - 1, NY - 1}));
+    // Worker columns and rows in the NoC coordinates tt-metal hands out; every core must sit on that cross product
     std::vector<uint32_t> vx(NX); for (uint32_t x = 0; x < NX; x++) vx[x] = mesh->worker_core_from_logical_core(CoreCoord{x, 0}).x;
-    std::vector<std::pair<uint32_t, uint32_t>> runs; for (uint32_t x = 0; x < NX; x++) { if (runs.empty() || vx[x] != runs.back().second + 1) runs.push_back({vx[x], vx[x]}); else runs.back().second = vx[x]; }
     std::vector<uint32_t> vy(NY); for (uint32_t y = 0; y < NY; y++) vy[y] = mesh->worker_core_from_logical_core(CoreCoord{0, y}).y;
-    for (uint32_t y = 1; y < NY; y++) if (vy[y] != vy[y - 1] + 1) return -3;
-    if (runs.size() > 2 || vx[0] != runs[0].first) return -4;
+    for (uint32_t y = 0; y < NY; y++)
+        for (uint32_t x = 0; x < NX; x++) {
+            const CoreCoord v = mesh->worker_core_from_logical_core(CoreCoord{x, y});
+            if (v.x != vx[x] || v.y != vy[y]) return fail(-3);
+        }
+    for (uint32_t y = 1; y < NY; y++) if (vy[y] != vy[y - 1] + 1) return fail(-3);
+    for (uint32_t x = 1; x < NX; x++) if (vx[x] <= vx[x - 1]) return fail(-4);   // the leader (logical x 0) is the leftmost
+    std::vector<std::pair<uint32_t, uint32_t>> runs; for (uint32_t x = 0; x < NX; x++) { if (runs.empty() || vx[x] != runs.back().second + 1) runs.push_back({vx[x], vx[x]}); else runs.back().second = vx[x]; }
+    // the reader takes three rectangles: the leader's run without the leader, then the other runs
+    if (runs.size() - 1 + (runs[0].second > runs[0].first ? 1 : 0) > 3) {
+        fprintf(stderr, "pb_open: the worker columns form %zu separate runs; the A' multicast takes at most 3 rectangles\n", runs.size());
+        return fail(-4);
+    }
+    // PB_ONERECT: one rectangle over all runs. Only if every column it spans between the runs holds no Tensix core in
+    // tt-metal's soc descriptor (the firmware opts those NIUs out of multicast); otherwise one rectangle per run.
+    bool one = false;
+    std::string rect_why;
+    if (runs.size() == 1) {
+        rect_why = "one rectangle per row (the worker columns are contiguous)";
+    } else if (!w.onerect) {
+        rect_why = "one rectangle per run of columns (PB_ONERECT=0)";
+    } else {
+        std::string path;
+        const auto soc = soc_cores(path);
+        auto kind = [&](uint32_t x, uint32_t y) { auto it = soc.find({x, y}); return it == soc.end() ? 0 : it->second; };
+        std::string bad;
+        if (soc.empty()) bad = "soc descriptor " + path + " not readable";
+        for (uint32_t y = 0; y < NY && bad.empty(); y++)
+            for (uint32_t x = 0; x < NX && bad.empty(); x++)
+                if (kind(vx[x], vy[y]) != 1) bad = "worker " + std::to_string(vx[x]) + "-" + std::to_string(vy[y]) + " is not a Tensix core in " + path;
+        std::string gaps;
+        for (uint32_t cx = runs.front().first; cx <= runs.back().second && bad.empty(); cx++) {
+            if (std::find(vx.begin(), vx.end(), cx) != vx.end()) continue;
+            for (uint32_t y = 0; y < NY && bad.empty(); y++)
+                if (kind(cx, vy[y]) != 2) bad = "column " + std::to_string(cx) + " between the runs holds a core that is not known to be non-Tensix";
+            if (bad.empty()) gaps += (gaps.empty() ? "" : ",") + std::to_string(cx);
+        }
+        one = bad.empty();
+        rect_why = one ? "one rectangle per row over columns " + std::to_string(runs.front().first) + ".." + std::to_string(runs.back().second) +
+                             " (non-Tensix columns " + gaps + " between the runs)"
+                       : "one rectangle per run of columns (merged rectangle not used: " + bad + ")";
+    }
+    info[7] = (eth ? 1u : 0u) | (one ? 2u : 0u);
+    {
+        std::string cols;
+        for (auto& r : runs) cols += (cols.empty() ? "" : ",") + std::to_string(r.first) + ".." + std::to_string(r.second);
+        S->layout = std::to_string(NX) + " x " + std::to_string(NY) + " = " + std::to_string(n_cores) + " workers (device grid " + std::to_string(grid.x) +
+                    " x " + std::to_string(grid.y) + "), " + (eth ? "Ethernet" : "Tensix") + " dispatch, NoC columns " + cols + ", A' multicast: " + rect_why;
+    }
+    fprintf(stderr, "pb_open: %s\n", S->layout.c_str());
     auto row_rects = [&](uint32_t y, uint32_t (&rect)[3][5]) {
         for (auto& r : rect) for (auto& v : r) v = 0;
-        if (runs[0].second > runs[0].first) { rect[0][0] = runs[0].first + 1; rect[0][1] = vy[y]; rect[0][2] = runs[0].second; rect[0][3] = vy[y]; rect[0][4] = runs[0].second - runs[0].first; }
-        if (runs.size() > 1) { rect[1][0] = runs[1].first; rect[1][1] = vy[y]; rect[1][2] = runs[1].second; rect[1][3] = vy[y]; rect[1][4] = runs[1].second - runs[1].first + 1; }
-        // PB_ONERECT: one rectangle over both runs; the non-Tensix columns between them are not broadcast destinations
-        // (the firmware opts their NIUs out)
-        if (w.onerect && runs.size() > 1) {
-            rect[0][2] = runs[1].second; rect[0][4] = NX - 1;
-            for (auto& v : rect[1]) v = 0;
+        auto set = [&](uint32_t i, uint32_t x0, uint32_t x1, uint32_t n) { rect[i][0] = x0; rect[i][1] = vy[y]; rect[i][2] = x1; rect[i][3] = vy[y]; rect[i][4] = n; };
+        if (one) {   // destinations: every worker of the row except the leader
+            set(0, runs.front().first + 1, runs.back().second, NX - 1);
+            return;
         }
-    };
-    auto mk = [&](uint32_t page, uint64_t bytes) {
-        distributed::DeviceLocalBufferConfig local{.page_size = page, .buffer_type = BufferType::DRAM};
-        distributed::ReplicatedBufferConfig rep{.size = bytes};
-        return distributed::MeshBuffer::create(rep, local, mesh.get());
+        uint32_t i = 0;
+        if (runs[0].second > runs[0].first) set(i++, runs[0].first + 1, runs[0].second, runs[0].second - runs[0].first);
+        for (size_t r = 1; r < runs.size(); r++) set(i++, runs[r].first, runs[r].second, runs[r].second - runs[r].first + 1);
     };
     S->HP = hit_page(c.MAXHITS);
     const uint32_t HP = S->HP;
     // PB_BBUF2=1: a second B' buffer, so the next job's B' can be uploaded on CQ1 while the last passes still run
     S->nb = std::getenv("PB_BBUF2") && atoi(std::getenv("PB_BBUF2")) ? 2 : 1;
+    // PB_RAMP_MS > 0: staged start (the host sets a per-pass row step in a second parameter page, kernels/reader.cpp)
+    S->ramp = std::getenv("PB_RAMP_MS") && atof(std::getenv("PB_RAMP_MS")) > 0;
+    const uint32_t QB = S->ramp ? 128 : 64;
+    // DRAM: B' grows with the core count; check the buffers fit the free space of a bank before allocating them
+    {
+        const uint32_t nbank = mesh->allocator()->get_num_banks(BufferType::DRAM);
+        auto per_bank = [&](uint64_t pages, uint64_t page) { return (pages + nbank - 1) / nbank * page; };
+        const uint64_t b_bank = per_bank((uint64_t)NG * NPG, PB);
+        const uint64_t rest = 2 * (per_bank((uint64_t)Mt * c.RPS, c.APT * AB) + per_bank(2ull * n_cores, HP) + per_bank(2ull * n_cores, 64) + per_bank(QB / 64, 64)) +
+                              (c.VSTRIDE ? per_bank((uint64_t)Mt * Nt, 512) : per_bank(1, 512));
+        const uint64_t need = S->nb * b_bank + rest, have = mesh->allocator()->get_statistics(BufferType::DRAM).largest_free_block_bytes;
+        if (need > have) {
+            const uint64_t per_panel = S->nb * b_bank / c.P;
+            const uint64_t pmax = have > rest && per_panel ? (have - rest) / per_panel : 0;
+            fprintf(stderr, "pb_open: the buffers need %.2f GB per DRAM bank (%u banks), %.2f GB are free: at most %llu panels fit at %u cores\n",
+                    need / 1e9, nbank, have / 1e9, (unsigned long long)pmax, n_cores);
+            return fail(-8);
+        }
+    }
+    auto mk = [&](uint32_t page, uint64_t bytes) {
+        distributed::DeviceLocalBufferConfig local{.page_size = page, .buffer_type = BufferType::DRAM};
+        distributed::ReplicatedBufferConfig rep{.size = bytes};
+        return distributed::MeshBuffer::create(rep, local, mesh.get());
+    };
     for (uint32_t b = 0; b < S->nb; b++) S->B[b] = mk(PB, (uint64_t)NG * NPG * PB);
     for (int s = 0; s < 2; s++) {
         S->A[s] = mk(c.APT * AB, (uint64_t)Mt * c.RPS * c.APT * AB);
         S->H[s] = mk(HP, (uint64_t)2 * n_cores * HP);
         S->PR[s] = mk(64, (uint64_t)2 * n_cores * 64);
-        S->Q[s] = mk(64, 64);
+        S->Q[s] = mk(64, QB);
     }
     S->J = c.VSTRIDE ? mk(512, (uint64_t)Mt * Nt * 512) : mk(512, 512);
     const uint32_t cb_a = 0, cb_b = 1, cb_j = 16, cb_j2 = 17, cb_prof = 18, cb_prof2 = 19, t1_cb = 21;
@@ -170,6 +289,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         cb(cb_a, c.D * c.G * (w.w6 ? 1 : 2) * KB, AB, DataFormat::Bfp8_b);
         std::map<std::string, std::string> kdef;
         if (w.w6) kdef["PB_W6"] = "1";
+        if (S->ramp) kdef["PB_RAMP"] = "1";
         // with T1H the NCRISC keeps a state page until TRISC1 has delivered: six more pages of slack
         cb(cb_j, t1any ? 8 : 2, 4096, DataFormat::Float32);
         cb(cb_j2, 2, 4096, DataFormat::Float32);
@@ -257,8 +377,9 @@ int pb_submit(int s, const void* a_tiles, const uint32_t* params16, double* time
     auto& cq1 = S->mesh->mesh_command_queue(1);
     auto t0 = std::chrono::steady_clock::now();
     if (S->done[s]) cq1.enqueue_wait_for_event(*S->done[s]);
-    std::vector<uint32_t> q(16);
+    std::vector<uint32_t> q(S->ramp ? 32 : 16);
     memcpy(q.data(), params16, 64);
+    if (S->ramp) q[16] = S->ramp_step;
     if (a_tiles) cq1.enqueue_write_mesh_buffer(S->A[s], a_tiles, false);
     cq1.enqueue_write_mesh_buffer(S->Q[s], q.data(), true);
     auto up = cq1.enqueue_record_event();
@@ -306,6 +427,17 @@ int pb_fill_verify(uint32_t v) {
 }
 
 uint32_t pb_hit_page_bytes() { return S->HP; }
+
+// Staged start (PB_RAMP_MS set at open): grid row y of the passes submitted from now on starts y x step wall-clock
+// cycles after the pass. Returns -1 if the device was opened without the ramp.
+int pb_set_ramp(uint32_t step) {
+    if (!S->ramp) return -1;
+    S->ramp_step = step;
+    return 0;
+}
+
+// Grid, dispatch and A' multicast layout chosen by pb_open (for logs and result files).
+int pb_layout(char* out, uint32_t n) { return snprintf(out, n, "%s", S->layout.c_str()); }
 
 // The kernel switches pb_open used, as "NAME=VALUE ..." (for logs and result files).
 int pb_switches(char* out, uint32_t n) {

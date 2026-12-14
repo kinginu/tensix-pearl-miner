@@ -180,7 +180,7 @@ def run_pool(dev, args, logdir):
     out.rec(dict(kind="config", chip=chip, m=args.m, n=dev.n, k=pc.K, dpl=pc.DPL, r=pc.R, panels=args.panels, ncores=dev.ncores,
                  nonce_len=pc.NONCE_LEN, nonce_salt=os.environ["PEARL_NONCE_SALT"], check_every=args.check_every,
                  tiles_pass=tiles_pass, aiclk_mhz=dev.mhz, a_threads=args.a_threads, b_threads=args.b_threads,
-                 version=pc.VERSION, switches=dev.switches))
+                 version=pc.VERSION, switches=dev.switches, layout=dev.layout, ramp_ms=dev.ramp_ms))
     bbuf = None if args.share_b else np.zeros(pc.b_tiles_bytes(dev.n), np.uint8)
     bshare.cleanup()
     gen = core.Gen(dev, args.m, args.a_threads)
@@ -220,7 +220,7 @@ def run_pool(dev, args, logdir):
         win = (now - recent[0][0]) if recent else 0
         r10 = sum(x for _, x in recent) * macs_tile / win / 1e12 if win > 30 else None
         wall = now - wall0
-        write_atomic(hb_path, dict(t=now, pid=os.getpid(), chip=chip, state=state, job=jidx, passes=tot["passes"], shares=tot["shares"],
+        write_atomic(hb_path, dict(t=now, pid=os.getpid(), chip=chip, state=state, ncores=dev.ncores, job=jidx, passes=tot["passes"], shares=tot["shares"],
                                    tiles_valid=tot["tiles_valid"], wall_s=wall, eff_tmacs=tot["tiles_valid"] * macs_tile / max(wall, 1e-9) / 1e12,
                                    tmacs_10min=r10, stale_passes=tot["stale_passes"], setup_s=tot["setup_s"], paused_s=tot["paused_s"], tel=tel, tels=tels))
 
@@ -422,7 +422,13 @@ def main():
     ap.add_argument("--stop-file", default="")
     ap.add_argument("--logdir", required=True)
     ap.add_argument("--lib", default=pc.DEFAULT_LIB)
+    ap.add_argument("--dispatch-eth", action="store_true", help="dispatch on Ethernet cores (sets PB_DISPATCH_ETH=1)")
+    ap.add_argument("--ramp-ms", type=float, default=None, help="staged start over this many ms (sets PB_RAMP_MS)")
     args = ap.parse_args()
+    if args.dispatch_eth:
+        os.environ["PB_DISPATCH_ETH"] = "1"
+    if args.ramp_ms is not None:
+        os.environ["PB_RAMP_MS"] = str(args.ramp_ms)
     os.makedirs(args.logdir, exist_ok=True)
     core.EVENTS = os.path.join(args.logdir, "events.log")
     pace = min(64, (args.m // 64) * 2 // (128 // pc.KGT))
@@ -437,8 +443,8 @@ def main():
     dev.lib.pb_set_b.argtypes = [ctypes.c_int]
     if args.double_b and dev.lib.pb_num_b() != 2:
         raise RuntimeError("the library did not create two B' buffers")
-    core.log_event(f"device open: chip {pc.CHIP_TAG}, {dev.ncores} cores, aiclk {dev.mhz:.0f} MHz, n {dev.n}, {time.time() - t0:.1f} s")
-    assert dev.n == pc.n_for_panels(args.panels)
+    core.log_event(f"device open: chip {pc.CHIP_TAG}, {dev.ncores} cores, aiclk {dev.mhz:.0f} MHz, n {dev.n}, {time.time() - t0:.1f} s; {dev.layout}"
+                   + (f"; staged start over {dev.ramp_ms:.0f} ms" if dev.ramp_ms > 0 else ""))
     rc = run_pool(dev, args, args.logdir)
     t0 = time.time()
     dev.lib.pb_close()

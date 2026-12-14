@@ -29,8 +29,9 @@ o = np.argsort(f)
 vf = lambda x: np.interp(x, f[o], V[o] * 1e3)   # noqa: E731  measured V/F points; flat (the observed floor) below the lowest clock
 rate = np.mean([p["eff"] / p["f"] / p["cores"] for p in pts])   # T MAC/s per core-MHz
 print("vcore vs aiclk: linear interpolation of the measured points, flat below the lowest measured clock")
-print("full 110-core grid, model: aiclk  vcore  W(vcore)  T MAC/s  T MAC/J")
+NF = int(N.max())   # the full grid: the largest core count measured
+print(f"full {NF}-core grid, model: aiclk  vcore  W(vcore)  T MAC/s  T MAC/J")
 for fm in (500, 600, 700, 800, 886, 950, 1037, 1191, 1350):
     vm = vf(fm) / 1e3
-    pm = a * 110 * fm * vm * vm + b * vm * vm
-    print(f"   {fm:5d} {vm * 1e3:5.0f} {pm:8.0f} {rate * 110 * fm:8.1f} {rate * 110 * fm / pm:7.3f}")
+    pm = a * NF * fm * vm * vm + b * vm * vm
+    print(f"   {fm:5d} {vm * 1e3:5.0f} {pm:8.0f} {rate * NF * fm:8.1f} {rate * NF * fm / pm:7.3f}")
