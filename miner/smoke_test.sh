@@ -9,8 +9,9 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/env.sh"
 CHIP=${1:-0}
-# expected T MAC/s of the unit (Wormhole: the whole n300 board as a 1 x 2 mesh), sets the share rate
-NOMINAL=$(if [ "$ARCH" = blackhole ]; then echo 90; else chip_env "$CHIP"; [ -n "${PEARL_MESH:-}" ] && echo 54 || echo 27; fi)
+# expected rate, sets the share rate: Blackhole per worker core (the grid comes from the device), Wormhole per unit
+# (the whole n300 board as a 1 x 2 mesh)
+NOMINAL=$(if [ "$ARCH" = blackhole ]; then echo "--nominal-tmacs-core 0.818"; else chip_env "$CHIP"; [ -n "${PEARL_MESH:-}" ] && echo "--nominal-tmacs 54" || echo "--nominal-tmacs 27"; fi)
 OUT=${PEARL_SMOKE_DIR:-$ROOT/logs/smoke-$(date -u +%Y%m%dT%H%M%SZ)}
 mkdir -p "$OUT"
 step() { echo "== $*"; }
@@ -26,7 +27,7 @@ rc=$?; tail -5 "$OUT/golden.out"
 [ $rc = 0 ] || fail "golden mode rc $rc"
 step "3/3 two minutes of offline mining with share verification"
 TMO=900 "$HERE/pearl-miner" offline "$CHIP" --mode mine --minutes 2 --job-seconds 60 --check-every 25 \
-    --nominal-tmacs "$NOMINAL" --tag mine --logdir "$OUT" > "$OUT/mine.out" 2>&1
+    $NOMINAL --tag mine --logdir "$OUT" > "$OUT/mine.out" 2>&1
 rc=$?
 [ $rc = 124 ] && fail "device hang (rc 124): reset the board pair before any other open"
 [ $rc = 0 ] || fail "mining rc $rc"

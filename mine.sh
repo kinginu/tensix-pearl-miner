@@ -12,6 +12,10 @@
 #   --worker NAME       worker name shown by the pool (PEARL_WORKER; default: the short host name)
 #   --chips "0 1"       chips to mine on (PEARL_CHIPS; default: every chip found). On Wormhole the numbers are boards:
 #                       one process drives both chips of an n300 board
+#   --dispatch-eth      Blackhole: tt-metal dispatch on Ethernet cores, so its Tensix dispatch column mines too
+#                       (PB_DISPATCH_ETH=1; one more worker column where tt-metal and the board allow it)
+#   --ramp-ms MS        Blackhole: start the grid rows one after the other for MS milliseconds (PB_RAMP_MS; default
+#                       off), for power supplies that trip on the start-up load step
 #   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)
 #   --dry-run           detect, write the config and print every command without building or opening a device
 # Requires TT_METAL_HOME: a built tt-metal tree. Everything else is created on the first run.
@@ -50,6 +54,8 @@ while [ $# -gt 0 ]; do
     --pool-port) PORT=${2:?}; shift 2 ;;
     --worker) WORKER=${2:?}; shift 2 ;;
     --chips) CHIPS=${2:?}; shift 2 ;;
+    --dispatch-eth) export PB_DISPATCH_ETH=1; shift ;;
+    --ramp-ms) export PB_RAMP_MS=${2:?}; shift 2 ;;
     --skip-selfcheck) SKIP_CHECK=1; shift ;;
     --dry-run) DRY=1; shift ;;
     -*) die "unknown option $1 (see ./mine.sh --help)" ;;
@@ -96,6 +102,7 @@ cards=$(for d in $(devs); do card_type "$d"; done | sort | uniq -c | awk '{print
 UNIT=$([ "$ARCH" = wormhole ] && echo board || echo chip)
 say "tensix-pearl-miner $(cat "$ROOT/VERSION")"
 say "board: $ARCH ($cards), ${UNIT}s found: $FOUND; mining on: $CHIPS"
+[ "$ARCH" = blackhole ] && say "dispatch: $([ "${PB_DISPATCH_ETH:-0}" = 0 ] && echo "Tensix (default)" || echo Ethernet); staged start: $([ -n "${PB_RAMP_MS:-}" ] && echo "${PB_RAMP_MS} ms" || echo off)"
 if [ "$DRY" = 1 ]; then
     for c in $CHIPS; do
         (chip_env "$c"; echo "[dry-run] $UNIT $c: TT_VISIBLE_DEVICES=$TT_VISIBLE_DEVICES TT_DEV=$TT_DEV${PEARL_MESH:+ PEARL_MESH=$PEARL_MESH}${PB_PSPLIT:+ PB_PSPLIT=$PB_PSPLIT}, board device /dev/tenstorrent/$(chip_devs "$c" | paste -sd,)")
@@ -168,7 +175,8 @@ fi
 
 # 7. Self-check on one chip: once per code revision and architecture (about 5 minutes).
 REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
-MARK="$ROOT/logs/selfcheck-ok-$ARCH-$REV"
+# the grid differs with the dispatch type, so each dispatch type gets its own self-check
+MARK="$ROOT/logs/selfcheck-ok-$ARCH-$REV$([ "$ARCH" = blackhole ] && [ "${PB_DISPATCH_ETH:-0}" != 0 ] && echo -eth)"
 first=${CHIPS%% *}
 if [ "$SKIP_CHECK" = 1 ]; then
     say "self-check: skipped (--skip-selfcheck)"
@@ -184,7 +192,7 @@ fi
 nb=$(( $(nproc) / 2 )); [ "$nb" -le 8 ] || nb=8; [ "$nb" -ge 2 ] || nb=2
 export PEARL_CHIPS=$CHIPS
 say "starting the miner on ${UNIT}s $CHIPS"
-[ "$DRY" = 1 ] && echo "[dry-run] environment: PEARL_ARCH=$PEARL_ARCH PEARL_CHIPS='$PEARL_CHIPS' PEARL_POOL_CONFIG=$PEARL_POOL_CONFIG"
+[ "$DRY" = 1 ] && echo "[dry-run] environment: PEARL_ARCH=$PEARL_ARCH PEARL_CHIPS='$PEARL_CHIPS' PEARL_POOL_CONFIG=$PEARL_POOL_CONFIG${PB_DISPATCH_ETH:+ PB_DISPATCH_ETH=$PB_DISPATCH_ETH}${PB_RAMP_MS:+ PB_RAMP_MS=$PB_RAMP_MS}"
 run "$MINER" start --check-every 2000 --b-threads "$nb"
 cat <<EOF
 
