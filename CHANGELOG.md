@@ -19,6 +19,17 @@ Blackhole: the worker grid comes from the device instead of being fixed at 110 c
 - `pearl-miner start` passes the documented device switches (`PB_DISPATCH_ETH`, `PB_RAMP_MS`, the kernel switches, `PB_GRID_NX` / `PB_GRID_NY`, `PB_SOC_DESC`) to the miners and prints them. Offline: `--nominal-tmacs-core` (default 1.249 T MAC/s per core on Blackhole) when `--nominal-tmacs` is not given.
 - Note for P150 and other boards: check the `layout:` line, run golden mode on one chip first, and if it fails use `PB_ONERECT=0` ([blackhole/README.md](blackhole/README.md), "Other boards").
 
+Wormhole: the 0.2.0 kernel changes, ported.
+
+- **Wormhole kernel 5.3 % faster at the same power: 28.3 -> 29.8 TH/s per chip** (mean over the 8 chips of four n300 boards, one chip loaded at a time, offline, 8-minute runs; paired gain per chip +5.3 %, trimmed mean +5.2 %, range +4.9 to +6.4 %). A pass takes 18 % fewer device cycles (290.1 -> 237.3 M); the chips stay at their 85 W limit and the firmware clock drops (637 -> 548 MHz), so the energy per multiply-accumulate falls by 4.9 % (2.99 -> 2.84 pJ on the core rail).
+  - One matmul MOP per row-chunk (`PB_FOLD=3`), the Wormhole form: MVMUL selects `ADDR_MOD_0..3`, so the end-of-phase, tile and K-step modifiers are reached through the bias bit, as in the stock Wormhole sequence. On one chip +2.1 %.
+  - Exact 1 x 6 block (`PB_W6=1`), with A' transfers of 4 chunks (8 does not fit L1 next to three B' panel slots). On one chip +4.2 % on top.
+  - `PB_HO`, `PB_DEFER`, `PB_BSTG` as on Blackhole; alone they give no measurable gain on Wormhole (8 chips, -0.02 % trimmed).
+  - All are the Wormhole default now; `PB_KERNEL=0.1.0` or `0.2.0` runs the release kernel. Golden-exact on one chip and on a board as a 1 x 2 mesh, with the must-fail control; every share of the 16 measurement runs verified, every completeness check equal ([results/kernel-versions/wormhole.txt](results/kernel-versions/wormhole.txt), [wormhole/README.md](wormhole/README.md)).
+  - Not yet run: pool mining, and both chips of a board mining at once, with the new kernel. With `PEARL_PSPLIT` use even shares; an odd share turns `PB_W6` off.
+- A refused pass (for example circular buffers beyond L1) makes the Wormhole miner close the chip and exit with code 5, as on Blackhole, instead of aborting.
+- One n300 board of the test host computed wrong hashes with the release kernel too, until an all-board reset (`tt-smi -r`); after it all 8 chips were exact. The miner's share verification and completeness checks are what catch this.
+
 ## 0.2.0 (2026-12-14)
 
 Blackhole kernel. The Wormhole kernel is unchanged by default.

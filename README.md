@@ -2,7 +2,7 @@
 
 A mining megakernel for [Pearl](https://github.com/pearl-research-labs/pearl) (PRL) on Tenstorrent Blackhole and Wormhole cards: it computes the Pearl V3 int7 NoisyGEMM proof of work bit-exactly on the Tensix FPU, hashes on the same cores, and mines on a public pool with one command.
 
-Version 0.2.0 ([CHANGELOG](CHANGELOG.md)): a Blackhole kernel about 7 % faster at the same power (97.7 against 91.3 TH/s per chip). The 0.2.0 kernel changes are Blackhole only; Wormhole runs its unchanged kernel.
+Version 0.2.0 ([CHANGELOG](CHANGELOG.md)): a Blackhole kernel about 7 % faster at the same power (97.7 against 91.3 TH/s per chip). The 0.2.0 kernel changes are Blackhole only. Unreleased: the same changes ported to Wormhole, 5.3 % faster per chip (29.8 against 28.3 TH/s).
 
 ## Comparison with NVIDIA GPUs
 
@@ -10,12 +10,12 @@ Tenstorrent bars are measured here: the Blackhole chip bars are the per-chip ref
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/hashrate-dark.png">
-  <img alt="Hashrate per device: Blackhole chip 91 with kernel 0.1.0 and 98 with kernel 0.2.0 (mean of 4 chips, one at a time), P300 board 168-173, QuietBox 341 (kernel 0.1.0, pool), n300 board 53-56 TH/s, Wormhole box of 4 n300 about 208-224 TH/s extrapolated; RTX 5090 415-444, RTX 4090 235-330, RTX 4070 Ti 142-168, RTX 3090 110-125, RTX 4070 105-115 TH/s" src="docs/img/hashrate-light.png">
+  <img alt="Hashrate per device: Blackhole chip 91 with kernel 0.1.0 and 98 with kernel 0.2.0 (mean of 4 chips, one at a time), P300 board 168-173, QuietBox 341 (kernel 0.1.0, pool), Wormhole chip 28 with the release kernel and 30 with the unreleased port (mean of 8 chips, one at a time), n300 board 53-56 TH/s, Wormhole box of 4 n300 about 208-224 TH/s extrapolated; RTX 5090 415-444, RTX 4090 235-330, RTX 4070 Ti 142-168, RTX 3090 110-125, RTX 4070 105-115 TH/s" src="docs/img/hashrate-light.png">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/efficiency-dark.png">
-  <img alt="Efficiency at device input power in TH/s per W: Blackhole chip 0.35 with kernel 0.1.0 and 0.37 with 0.2.0 (0.73 and 0.79 on the core rail alone), boxes 0.32; Wormhole input power not measured (0.32 on the core rail); GPUs 0.62-0.89 at reported power" src="docs/img/efficiency-light.png">
+  <img alt="Efficiency at device input power in TH/s per W: Blackhole chip 0.35 with kernel 0.1.0 and 0.37 with 0.2.0 (0.73 and 0.79 on the core rail alone), boxes 0.32; Wormhole input power not measured (0.33-0.35 per chip and 0.32 per board on the core rail); GPUs 0.62-0.89 at reported power" src="docs/img/efficiency-light.png">
 </picture>
 
 <picture>
@@ -29,7 +29,9 @@ Tenstorrent bars are measured here: the Blackhole chip bars are the per-chip ref
 | Blackhole chip, kernel 0.1.0 (same method) | 91.3 | ~264 input (124 core rail) | 0.35 (0.73 core) | 1.15 |
 | P300 board (2 ASICs), kernel 0.1.0, pool | 168-173 | 527 input (248 core rail) | 0.32-0.33 (0.69 core) | 2.11-2.18 |
 | QuietBox (4 ASICs), kernel 0.1.0, pool | 341 | 1,054 input (495 core rail) | 0.32 (0.69 core) | 4.28 |
-| n300 board (2 ASICs) | 53.3-55.7 | input not measured (168 core rail) | - (0.32 core) | 0.67-0.70 |
+| Wormhole chip, release kernel (mean of 8, one loaded at a time, offline) | 28.3 | input not measured (84.7 core rail) | - (0.33 core) | 0.36 |
+| Wormhole chip, ported kernel, unreleased (same method) | 29.8 | input not measured (84.8 core rail) | - (0.35 core) | 0.37 |
+| n300 board (2 ASICs), release kernel, pool | 53.3-55.7 | input not measured (168 core rail) | - (0.32 core) | 0.67-0.70 |
 | Wormhole box, 4 x n300 (8 ASICs), *extrapolated* | *about 218 (208-224)* | input not measured (680 core rail; wall estimate 1,130-1,350 with host) | - (0.32 core) | *about 2.74 (2.61-2.81)* |
 | RTX 5090 | 415-444 | 560-571 | 0.74-0.79 | 5.21-5.57 |
 | RTX 4090 | 235-330 | 370-450 | 0.73-0.89 | 2.95-4.14 |
@@ -84,6 +86,8 @@ Options: `--pool-host HOST` (default `de.pearl.herominers.com`; HeroMiners also 
 
 Tested on (unreleased grid changes): one Blackhole P300c chip, firmware bundle 19.15.0.0, tt-metal `b0eb80aa` with one unrelated ttnn kernel fix: golden mode at 110 workers and on reduced grids, offline mining and a 15-minute pool run at 110 workers; with the tt-metal patch of [patches/](patches/), golden mode and offline mining at 120 workers ([results/grids/blackhole.txt](results/grids/blackhole.txt)). Tested on (0.2.0): Blackhole P300c, firmware bundle 19.15.0.0, tt-metal `b0eb80aa` with one unrelated ttnn kernel fix: golden mode of both kernels on one chip, offline mining with both kernels on each of the 4 chips of one box; Wormhole n300: the 0.2.0 host code in golden mode on one L chip (the 1 x 2 mesh path and pool mining were not re-run for 0.2.0). Tested on (0.1.0): Blackhole P300c, 1 to 4 chips per box on two boxes, firmware bundles 19.15.0.0 and 19.17.1.0; Wormhole n300, firmware bundle 19.16.0.0: exactness, the transcript, a single chip, and one and two boards offline and on the pool with this repository's tree (`mine.sh --dry-run`, `smoke_test.sh`, the offline bench and `pearl-miner start`/`stop`), with both chips of a board driven by one process as a 1 x 2 mesh. The 8-chip (four-board) Wormhole configuration has not been measured.
 
+Tested on (unreleased Wormhole kernel): four n300 boards (8 chips), firmware bundle 19.16.0.0, tt-metal `36e13683`: golden mode on one chip with each switch and with all of them, and of the defaults on one board as a 1 x 2 mesh, with the must-fail control; offline mining with the release and the new kernel on each of the 8 chips, one chip at a time. Pool mining and both chips of a board mining at once were not run with the new kernel.
+
 ## Measured results
 
 ### Per chip, by kernel version (the reference metric)
@@ -98,7 +102,15 @@ Mean over the 4 chips of one QuietBox; each chip measured alone (one chip loaded
 | core-rail power | 124.4 W | 124.4 W |
 | energy per MAC, core rail | 1.36 pJ | 1.27 pJ |
 
-Wormhole: the per-chip reference metric has not been measured yet; the Wormhole rows below are whole boards with the unchanged Wormhole kernel.
+| Wormhole, per chip (mean of 8 chips of four n300 boards) | release kernel (0.1.0, 0.2.0) | current kernel (unreleased) |
+|---|---:|---:|
+| effective rate | 28.3 TH/s | **29.8 TH/s** (+5.3 %, per chip +4.9 to +6.4 %) |
+| device cycles per pass | 290.1 M | 237.3 M (-18.2 %) |
+| AI clock at the power limit | 637 MHz | 548 MHz |
+| core-rail power | 84.7 W | 84.8 W |
+| energy per MAC, core rail | 2.99 pJ | 2.84 pJ |
+
+The Wormhole rows below are whole boards with the release kernel ([results/kernel-versions/wormhole.txt](results/kernel-versions/wormhole.txt)).
 
 ### Whole machines
 

@@ -1,0 +1,21 @@
+Wormhole ports of the 0.2.0 kernel changes, same-chip A/B, 2026-12-14 (UTC).
+
+One L chip of an n300 (PEARL_N300_CHIP=L, board first in PCI order), every other chip idle, offline mining
+(miner/bench/kernel_ab.sh, m 16384, 32 panels, a new job every 190 s), 10 minutes per run, first 120 s discarded,
+order base, F, W, W, F, base so a linear drift cancels in the pair means. Base = the default Wormhole kernel (A'
+transfers of 8 chunks); F = PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1; W = F + PB_W6=1 (A' transfers of 4 chunks).
+
+run   set    T MAC/s  M cycles/pass  aiclk MHz  W      ASIC C  passes in window
+1     base   26.491   292.6          601        84.74  44.9    966
+2     F      27.065   289.9          608        84.71  45.0    987
+3     W      28.193   237.4          520        84.81  45.2    1028
+4     W      28.184   237.4          519        84.85  45.3    1028
+5     F      27.027   289.9          606        84.84  45.5    986
+6     base   26.465   292.6          602        84.86  45.5    965
+
+Pair means against base: F +2.14 % (runs 2/1 +2.17 %, 5/6 +2.12 %), cycles per pass -0.9 %, clock +0.9 %;
+W +6.46 % (3/1 +6.42 %, 4/6 +6.49 %), cycles per pass -18.9 %, clock -13.6 %; core power unchanged (84.7-84.9 W).
+Repeat spread of the same set: 0.03-0.14 %.
+
+Correctness: every share of the six runs accepted by the official verifier (1,165 of 1,165), every completeness check
+equal (78 of 78), every control rejected.

@@ -38,7 +38,7 @@ THEMES = {
     "dark": dict(surface="#191919", text="#efefef", text2="#9c9c9c", grid="#303030", ours="#338ced", theirs="#e76624", est="#1f3550"),
 }
 HATCH = "////"
-TT_ROWS = ("bh_chip_v010", "bh_chip_v020", "p300", "quietbox", "n300", "wh_box")   # figure order of our devices
+TT_ROWS = ("bh_chip_v010", "bh_chip_v020", "p300", "quietbox", "wh_chip_rel", "wh_chip_new", "n300", "wh_box")   # figure order of our devices
 
 
 def read(name):
@@ -186,9 +186,10 @@ def main():
     ours = ("Tenstorrent: Blackhole chip = mean over the 4 chips of one QuietBox, one chip loaded at a time, offline, "
             "8-minute runs, per kernel version (the reference metric for kernel versions, docs/RESULTS.md section 8). "
             "P300 board and QuietBox = effective pool rate with kernel 0.1.0 (whole machine; board = range over the boards "
-            "of one box). n300 = effective pool rate of one board (both chips as one mesh process), range over the boards. "
+            "of one box). Wormhole chip = mean over the 8 chips of four n300 boards, measured the same way, for the release "
+            "kernel and the unreleased port of the 0.2.0 changes. n300 = effective pool rate of one board (both chips as one mesh process), range over the boards. "
             "Wormhole box (8 ASICs) = extrapolated from the measured two-board pool rate (2 x 109.0 TH/s, range 208-224); "
-            "the 8-chip configuration was not measured.")
+            "four boards mining at once were not measured.")
     power = ("Power: device input power. Blackhole: firmware board 12 V input of the whole QuietBox, 1,054 W for 4 loaded "
              "chips (chip = 1/4, board = 1/2, for both kernel versions: each chip runs at its 125 W core-rail limit either "
              "way); GPUs: board power reported by the source. Per-chip input efficiency (estimate) combines the "
@@ -207,7 +208,7 @@ def main():
         figure("efficiency", "Pearl V3 efficiency at device input power (TH/s per W)",
                [(rows_for("efficiency", tt, gpus, net), "TH/s per W")],
                power + f" Core rail only (VCORE or TDP reading, marker): Blackhole chip {core_eff('bh_chip_v010')} (kernel 0.1.0) and "
-               f"{core_eff('bh_chip_v020')} (0.2.0), Wormhole 0.32 (2 x 84-85 W per board).\n" + src, mode,
+               f"{core_eff('bh_chip_v020')} (0.2.0), Wormhole chip {core_eff('wh_chip_rel')} (release) and {core_eff('wh_chip_new')} (unreleased port), n300 board 0.32 (2 x 84-85 W).\n" + src, mode,
                width=10.0, core_marker=True, estimate=True)
         figure("revenue", f"Pearl V3 gross revenue at the difficulty and price of {ndate}",
                [(rows_for("revenue", tt, gpus, net), "USD per day per device"),

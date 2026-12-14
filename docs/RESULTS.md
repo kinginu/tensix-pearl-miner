@@ -115,7 +115,7 @@ Temperature: at the cap each +1 C of ASIC temperature lowers the clock by 3.6-5.
 
 ## 7. Wormhole (n300)
 
-All rows are the Wormhole kernel of version 0.1.0 (unchanged by default in 0.2.0). The single-chip rows predate the reference metric of section 8; an 8-chip average with the 0.2.0 tree has not been measured yet.
+All rows are the release Wormhole kernel (0.1.0 and 0.2.0). Per-chip figures are in section 8 (the reference metric, 8 chips); the rows here are whole boards and earlier development measurements.
 
 Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-12-02 to 2026-12-05 in the development tree and on 2026-12-07 with this repository's tree (build, tests, `mine.sh --dry-run`, `smoke_test.sh`, offline bench, pool start and stop; rows marked "this tree"). File: `results/wormhole/n300.txt`.
 
@@ -130,7 +130,6 @@ Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-1
 | firmware limits | TDP 85 W, TDC 160 A, throttle 75 C, aiclk max 1000 MHz |
 | under full load | every chip at 84-85 W, 109-111 A, 770-780 mV: the per-ASIC TDP binds (TDC and the thermal limit do not) |
 | one board, 1 x 2 mesh, timing mode | 52.88 TH/s with an equal panel split; **54.50 TH/s** with 31 (L) / 33 (R) panels |
-| one L chip on a pool | 26.1 TH/s effective, 10 of 10 shares accepted |
 | **one board on a pool** (L + R mesh) | **53.55 TH/s** effective over 28 min, 84 + 84 W, ASIC 48 / 45 C |
 | **two boards on a pool** (4 chips) | **109.1 TH/s** effective (53.4 + 55.7) over 29 min, 4 x 84 W = 336 W chip power, ASIC at most 50 C; 26 shares accepted, 0 rejected, 0 invalid |
 | one board offline, this tree | 54.32 TH/s (53.88 valid tiles only), 20 min, 442 / 442 shares verified, completeness 25 / 25; L 599 MHz 84.4 W 48.7 C, R 640 MHz 84.4 W 44.5 C |
@@ -141,7 +140,7 @@ Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-1
 | four boards (8 chips) | not measured: started, but the site's electrical circuit could not carry the additional load |
 | efficiency | 0.32-0.33 TH/s per W on the core rail (TDP reading); board input power is not available from this firmware |
 
-Correction: an earlier version of this section gave 57.3 TH/s for "L + R together". Those two chip runs were sequential, not simultaneous: two processes cannot share one n300 board (the second waits on the device lock). Both chips of a board must be driven by one process as a 1 x 2 mesh, which couples them to the slower chip; a per-chip panel split (`PEARL_PSPLIT`, miner/README.md) recovers most of the difference.
+Correction: an earlier version of this section gave 57.3 TH/s for "L + R together". Those two chip runs were sequential, not simultaneous: two processes cannot share one n300 board (the second waits on the device lock). Both chips of a board must be driven by one process as a 1 x 2 mesh, which couples them to the slower chip; a per-chip panel split (`PEARL_PSPLIT`, miner/README.md) balances the two (with the current kernel use even shares: an odd one turns `PB_W6` off).
 
 Core-count sweep at the 85 W limit (L chip, Tensix dispatch): 56 cores 26.49 TH/s at 628 MHz, 48 cores 26.19 at 721 MHz, 40 cores 25.45 at 838 MHz, 32 cores 22.08 at 909 MHz. All cores at the throttled clock win, as on Blackhole. Power fit: P = 2.96 mW/(core MHz V^2) x cores x f x V^2 + 40.4 W/V^2 x V^2 (rms 1.5 W), with a voltage floor of 775 mV up to about 840 MHz.
 
@@ -171,5 +170,16 @@ Every share of these runs passed the official verifier (1,368 / 1,368), every co
 
 Board input power was not logged per chip in these runs. Both kernels hold every chip at the same 125 W core-rail limit (124.4 W measured in both), so the efficiency figures at input power use the measured whole-box input power of kernel 0.1.0 (1,054 W for 4 chips) for both versions; for 0.2.0 that is an assumption, not a measurement.
 
-Wormhole: the 0.2.0 host code was checked in golden mode on one n300 chip with the default Wormhole kernel and with the ported switches `PB_HO`, `PB_DEFER` and `PB_BSTG` (`results/kernel-versions/golden.txt`); their rate has not been measured, so the Wormhole kernel default is unchanged ([wormhole/README.md](../wormhole/README.md)).
+Wormhole: the 8 chips of four n300 boards (firmware bundle 19.16.0.0, 85 W per ASIC), this repository's tree, the release kernel (`PB_KERNEL=0.2.0`) against the current Wormhole default, the port of the same changes (unreleased); 8 chips, so the trimmed mean (without the lowest and highest chip) beside the mean.
+
+| quantity (mean over 8 chips; trimmed mean) | release kernel | current kernel | paired change per chip |
+|---|---:|---:|---:|
+| effective rate, TH/s | 28.3 (28.5) | **29.8** (29.9) | **+5.3 %** (trimmed +5.2 %, range +4.9 to +6.4 %) |
+| device cycles per pass, M | 290.1 (290.1) | 237.3 (237.3) | -18.2 % |
+| aiclk, MHz | 637 (639) | 548 (550) | -14.1 % |
+| core power (TDP reading), W | 84.7 (84.7) | 84.8 (84.8) | +0.1 % |
+| ASIC temperature, C | 44.5 (44.6) | 44.7 (44.7) | |
+| energy per MAC, core rail | 2.99 pJ | 2.84 pJ | -4.9 % |
+
+Every share of these runs passed the official verifier (2,724 / 2,724), every completeness check was equal (178 / 178), every control was rejected. Before an all-board reset one board of the host computed wrong hashes with the release kernel too; after the reset all 8 chips were exact and that board's two chips were measured again (`results/kernel-versions/wormhole.txt`, part C). Same-chip runs of each change: `results/kernel-versions/wormhole-port-ab.txt`.
 

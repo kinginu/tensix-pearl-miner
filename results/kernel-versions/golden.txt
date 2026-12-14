@@ -28,3 +28,33 @@ PB_BSTG=1                        0 / 73,728       0 / 147,456      0 / 110,592  
 PB_HO=1 PB_DEFER=1               0 / 73,728       0 / 147,456      0 / 110,592      73,728 / 73,728 bad (fails)
 PB_HO=1 PB_DEFER=1 PB_BSTG=1     0 / 73,728       0 / 147,456      0 / 110,592      73,728 / 73,728 bad (fails)
 (3 nonces each; hit lists equal in every exact run)
+
+Wormhole, one board as a 1 x 2 mesh (both chips, 128 cores, equal panel split), m 512, P 4, 3 nonces each:
+
+switches                         bad / hash tiles   hit lists equal
+none (default kernel)            0 / 294,912        yes
+PB_HO=1 PB_DEFER=1 PB_BSTG=1     0 / 294,912        yes
+control PB_BMASK=-2              294,912 / 294,912  no (fails, as required)
+
+Wormhole, one L chip, the Wormhole ports of the row-chunk MOP and the 1 x 6 block (PB_W6 runs with A' transfers of
+4 chunks; with 8 the circular buffers exceed L1 and the first pass is refused, the miner exits with code 5):
+
+switches                                         shapes (3 nonces each; m 1024 2 nonces)                     result
+PB_FOLD=3                                        m 256 P 4, m 512 P 4, m 512 P 3                            0 bad of 73,728 / 147,456 / 110,592
+PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1           same                                                       0 bad, hit lists equal
+PB_W6=1                                          m 256 P 4, m 512 P 4, m 256 P 6, m 1024 P 8                0 bad of 73,728 / 147,456 / 110,592 / 393,216
+PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1 PB_W6=1   same                                                       0 bad, hit lists equal
+controls (PB_BMASK=-2) with each of these sets   m 256 P 4                                                  every tile bad (fails, as required)
+
+One board (the third in PCI order) failed golden mode on its L chip with the release kernel as well (303-1,563 of
+24,576 hash tiles wrong per nonce, m 256, P 4), also with the development tree the original Wormhole measurements
+came from. After one all-board reset every one of the 8 chips was exact with the release kernel (m 256, P 4, 3 nonces,
+0 bad of 73,728 each); see wormhole.txt.
+
+Wormhole, one board as a 1 x 2 mesh, the current defaults (the ported set PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1
+PB_W6=1, equal panel split), m 512, P 4, 3 nonces each:
+
+switches                                   bad / hash tiles   hit lists equal
+defaults (ported set)                      0 / 294,912        yes
+PB_KERNEL=0.2.0 (release kernel)           0 / 294,912        yes
+control PB_BMASK=-2 with the defaults      294,912 / 294,912  no (fails, as required)

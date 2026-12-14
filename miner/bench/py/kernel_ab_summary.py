@@ -78,7 +78,7 @@ def main():
     ap.add_argument("--skip", type=float, default=120)
     ap.add_argument("--json", default="")
     a = ap.parse_args()
-    chips = sorted(int(x[4:]) for x in os.listdir(a.top) if x.startswith("chip"))
+    chips = sorted(int(x[4:]) for x in os.listdir(a.top) if x.startswith("chip") and x[4:].isdigit())
     rows = []
     for c in chips:
         for arm in (a.old, a.new):
