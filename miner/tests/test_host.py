@@ -139,6 +139,27 @@ def test_wormhole_unit_is_a_board(tmp_path, card, want):
     assert r.stdout == want
 
 
+@pytest.mark.parametrize("split,extra,warned", [
+    ("0=31,33", {}, True),                       # odd share with the default W6: one warning naming the fix
+    ("0=30,34", {}, False),                      # even shares: W6 stays on, no warning
+    ("0=31,33", {"PB_W6": "0"}, False),          # W6 switched off on purpose
+    ("0=31,33", {"PB_KERNEL": "0.2.0"}, False),  # release kernel: no W6 to lose
+])
+def test_odd_psplit_share_warns_once(tmp_path, split, extra, warned):
+    _fake_sysfs(tmp_path, "n300")
+    env_sh = os.path.join(os.path.dirname(HERE), "env.sh")
+    env = dict(os.environ, PEARL_ARCH="wormhole", PEARL_SYSFS=str(tmp_path), PEARL_PSPLIT=split, **extra)
+    for v in ("PB_W6", "PB_KERNEL", "PEARL_N300_CHIP"):
+        if v not in extra:
+            env.pop(v, None)
+    r = subprocess.run(["bash", "-c", f". {env_sh}; chip_env 0; echo -n $PB_PSPLIT"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout == split.split("=")[1]
+    lines = [x for x in r.stderr.splitlines() if "PB_W6" in x]
+    assert len(lines) == (1 if warned else 0)
+    if warned:
+        assert "0=30,34" in lines[0]
+
+
 @pytest.mark.parametrize("arch,chip_env,user,want", [
     ("wormhole", True, None, "None"),        # env.sh's 128 for an n300 mesh is not an expectation (56-core runs still work)
     ("wormhole", True, "120", "None"),       # chip_env replaces a user value on Wormhole, as in v0.2.0

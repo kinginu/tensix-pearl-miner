@@ -161,6 +161,8 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     bool even = true;
     for (uint32_t i = 0; i < nchips; i++) even = even && S->pc[i] % 2 == 0;
     w.w6 = wsw_env("PB_W6", even ? 1 : 0) ? 1 : 0;
+    if (!even && !std::getenv("PB_W6") && !std::getenv("PB_KERNEL"))
+        fprintf(stderr, "pb_open: warning: an odd panel count on a chip (PB_PSPLIT) turns the 1 x 6 block (PB_W6) off; use even shares\n");
     if (w.w6 && !even) {
         fprintf(stderr, "pb_open: PB_W6=1 needs an even panel count on every chip of the mesh (PB_PSPLIT)\n");
         S->mesh->close();

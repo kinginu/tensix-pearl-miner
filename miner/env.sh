@@ -62,6 +62,18 @@ chip_devs() {
     done
 }
 
+# psplit_w6_warning BOARD: one warning line when an odd PB_PSPLIT share turns off the default PB_W6 (Wormhole)
+psplit_w6_warning() {
+    local s
+    [ -n "${PB_PSPLIT:-}" ] && [ -z "${PB_W6:-}" ] && [ -z "${PB_KERNEL:-}" ] || return 0
+    for s in ${PB_PSPLIT//,/ }; do
+        if [ $((s % 2)) = 1 ]; then
+            echo "warning: board $1: PEARL_PSPLIT share $PB_PSPLIT has an odd panel count, so the 1 x 6 block (PB_W6) is off on this board; use even shares, e.g. $1=30,34" >&2
+            return 0
+        fi
+    done
+}
+
 # chip_env CHIP: exports the tt-metal variables that make a process open only this unit. Wormhole n300: both chips as
 # a 1 x 2 mesh with Ethernet dispatch (64 workers each); PEARL_PSPLIT="BOARD=L,R ..." sets that board's panels per chip.
 chip_env() {
@@ -86,6 +98,7 @@ chip_env() {
     for e in ${PEARL_PSPLIT:-}; do
         [ "${e%%=*}" = "$1" ] && [ -n "${PEARL_MESH:-}" ] && export PB_PSPLIT=${e#*=}
     done
+    psplit_w6_warning "$1"
     return 0
 }
 
