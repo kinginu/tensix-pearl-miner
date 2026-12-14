@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import csv
 import os
-import textwrap
 from collections import OrderedDict
 
 import matplotlib
@@ -138,7 +137,7 @@ def draw(ax, rows, t, xlabel):
     ax.set_yticks(range(n))
     ax.set_yticklabels([r[0] for r in rows][::-1], color=t["text"], fontsize=9.5)
     ax.set_ylim(-0.6, n - 0.4)
-    ax.set_xlim(0, xmax * 1.3)
+    ax.set_xlim(0, xmax * 1.42)
     ax.set_xlabel(xlabel, color=t["text2"], fontsize=9.5)
     ax.tick_params(axis="x", colors=t["text2"], labelsize=8.5, length=0)
     ax.tick_params(axis="y", length=0)
@@ -149,12 +148,10 @@ def draw(ax, rows, t, xlabel):
     ax.set_facecolor(t["surface"])
 
 
-def figure(name, title, panels, foot, mode, width=9.0, core_marker=False, estimate=False):
+def figure(name, title, panels, mode, width=9.0, core_marker=False, estimate=False):
     t = THEMES[mode]
     nrows = max(len(r) for r, _ in panels)
-    foot = "\n".join(textwrap.fill(par, int(width * 16.5)) for par in foot.split("\n"))
-    nfoot = foot.count("\n") + 1
-    h = 0.36 * nrows + 1.25 + 0.17 * nfoot
+    h = 0.36 * nrows + 1.35
     fig, axes = plt.subplots(1, len(panels), figsize=(width, h), facecolor=t["surface"], squeeze=False)
     for ax, (rows, xl) in zip(axes[0], panels):
         draw(ax, rows, t, xl)
@@ -168,8 +165,7 @@ def figure(name, title, panels, foot, mode, width=9.0, core_marker=False, estima
                           label="Tenstorrent core rail only"))
     fig.legend(handles=leg, loc="upper left", bbox_to_anchor=(0.006, 1 - 0.42 / h), ncol=len(leg), frameon=False, fontsize=9,
                labelcolor=t["text"], handlelength=1.6)
-    fig.text(0.012, 0.08 / h, foot, ha="left", va="bottom", color=t["text2"], fontsize=7.5, linespacing=1.4)
-    fig.tight_layout(rect=(0, (0.2 + 0.17 * nfoot) / h, 1, 1 - 0.62 / h))
+    fig.tight_layout(rect=(0, 0.02, 1, 1 - 0.62 / h))
     os.makedirs(OUT, exist_ok=True)
     p = os.path.join(OUT, f"{name}-{mode}.png")
     fig.savefig(p, dpi=150, facecolor=t["surface"])
@@ -179,43 +175,15 @@ def figure(name, title, panels, foot, mode, width=9.0, core_marker=False, estima
 
 def main():
     tt, gpus, net = load()
-    gdate = sorted({r["fetch_date"] for rs in gpus.values() for r in rs})[-1]
     ndate = net["price"]["fetch_date"]
-    src = (f"GPU figures: WhatToMine GPU table, krig-miner and open-pearl-miner READMEs, fetched {gdate} "
-           "(results/gpu_reference.csv); ranges show where sources disagree.")
-    ours = ("Tenstorrent: Blackhole chip = mean over the 4 chips of one QuietBox, one chip loaded at a time, offline, "
-            "8-minute runs, per kernel version (the reference metric for kernel versions, docs/RESULTS.md section 8). "
-            "P300 board and QuietBox = effective pool rate with kernel 0.1.0 (whole machine; board = range over the boards "
-            "of one box). Wormhole chip = mean over the 8 chips of four n300 boards, measured the same way, for the release "
-            "kernel and the unreleased port of the 0.2.0 changes. n300 = effective pool rate of one board (both chips as one mesh process), range over the boards. "
-            "Wormhole box (8 ASICs) = extrapolated from the measured two-board pool rate (2 x 109.0 TH/s, range 208-224); "
-            "four boards mining at once were not measured.")
-    power = ("Power: device input power. Blackhole: firmware board 12 V input of the whole QuietBox, 1,054 W for 4 loaded "
-             "chips (chip = 1/4, board = 1/2, for both kernel versions: each chip runs at its 125 W core-rail limit either "
-             "way); GPUs: board power reported by the source. Per-chip input efficiency (estimate) combines the "
-             "one-chip-loaded rate with a quarter of the four-chip box input, so it sits on the high side next to the "
-             "measured box bar.\nHost power is not included anywhere. Wormhole board "
-             "input power was not measured (no firmware reading). Wormhole box (8 ASICs): extrapolated from the two-board "
-             "pool measurement, not measured.")
-    d, r, p = (float(net[k]["value"]) for k in ("difficulty", "block_reward", "price"))
-
-    def core_eff(key):
-        return f"{float(tt[key]['hashrate_ths']) / float(tt[key]['core_power_w']):.2f}"
     for mode in THEMES:
-        figure("hashrate", "Pearl V3 hashrate per device (TH/s = 10^12 int7 MAC/s)",
-               [(rows_for("hashrate", tt, gpus, net), "TH/s, sustained")],
-               ours + "\n" + src, mode, estimate=True)
+        figure("hashrate", "Pearl V3 hashrate per device (TH/s)", [(rows_for("hashrate", tt, gpus, net), "TH/s, sustained")],
+               mode, estimate=True)
         figure("efficiency", "Pearl V3 efficiency at device input power (TH/s per W)",
-               [(rows_for("efficiency", tt, gpus, net), "TH/s per W")],
-               power + f" Core rail only (VCORE or TDP reading, marker): Blackhole chip {core_eff('bh_chip_v010')} (kernel 0.1.0) and "
-               f"{core_eff('bh_chip_v020')} (0.2.0), Wormhole chip {core_eff('wh_chip_rel')} (release) and {core_eff('wh_chip_new')} (unreleased port), n300 board 0.32 (2 x 84-85 W).\n" + src, mode,
-               width=10.0, core_marker=True, estimate=True)
+               [(rows_for("efficiency", tt, gpus, net), "TH/s per W")], mode, width=10.0, core_marker=True, estimate=True)
         figure("revenue", f"Pearl V3 gross revenue at the difficulty and price of {ndate}",
                [(rows_for("revenue", tt, gpus, net), "USD per day per device"),
-                (rows_for("per_kwh", tt, gpus, net), "USD per kWh of device input power")],
-               f"PRL/day = H x 86400 x R / (D x 2^48); D = {d:,.0f}, R = {r:,.1f} PRL (WhatToMine), price ${p:.2f} "
-               f"(HeroMiners API), all {ndate}. Gross: before pool fee and electricity.\n" + power + "\n" + src, mode,
-               width=12.5, estimate=True)
+                (rows_for("per_kwh", tt, gpus, net), "USD per kWh of device input power")], mode, width=13.5, estimate=True)
     print("written:", sorted(os.listdir(OUT)))
 
 

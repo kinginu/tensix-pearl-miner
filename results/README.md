@@ -10,6 +10,7 @@ Since version 0.2.0 the summaries quote per-chip kernel figures as the all-chip 
 | `kernel-versions/blackhole.txt` | the reference metric: kernel 0.1.0 and 0.2.0 on each of 4 Blackhole chips, per-chip table and averages |
 | `grids/blackhole.txt` | Blackhole grids: Ethernet dispatch (stock tt-metal's failure, 120 workers with the patch: golden mode and offline mining against 110), golden mode on 110 cores and on reduced grids (both kernels, `PB_W6`, `PB_ONERECT` and its fallback, must-fail controls), offline mining at 110 cores against the 0.2.0 reference, the staged start's power trace |
 | `kernel-versions/golden.txt` | golden mode of both kernel versions on Blackhole, and of the 0.2.0 host code and the ported switches on one Wormhole chip, with the must-fail control |
+| `kernel-versions/wormhole.txt`, `wormhole-port-ab.txt`, `wormhole-mesh-pool.txt` | Wormhole kernel 0.2.0 against 0.2.1: the reference metric on 8 chips, same-chip runs of each change, one board as a mesh offline and on a pool |
 | `pool/stability-v020-50h.txt` | kernel 0.2.0 on a pool for 50.4 h on two chips: shares, completeness checks |
 | `single-chip/summary-12min.txt` | historical (kernel 0.1.0, one chip): 92.3 TH/s over 12 min, 256 / 256 shares, completeness checks |
 | `single-chip/summary-smoke.txt` | a 2.5-minute run of the same kind (reference for the smoke test) |

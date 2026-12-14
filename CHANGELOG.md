@@ -2,7 +2,7 @@
 
 Rates are in TH/s (10^12 int7 multiply-accumulates per second). Kernel versions are compared with the reference metric defined in [docs/RESULTS.md](docs/RESULTS.md) section 8: every chip of a machine measured on its own (one chip loaded at a time, offline mining, 8-minute runs, the first 2 minutes discarded), then averaged over the chips.
 
-## Unreleased
+## 0.2.1 (2026-12-14)
 
 Blackhole: the worker grid comes from the device instead of being fixed at 110 cores. Tested on a P300c with 110 workers, with 120 workers (Ethernet dispatch on a patched tt-metal) and with reduced grids (below); 130 and 140 workers are the counts tt-metal's core descriptors give for chips with 14 Tensix columns, and were not run. The kernel and its results on the P300c are unchanged.
 
@@ -21,14 +21,16 @@ Blackhole: the worker grid comes from the device instead of being fixed at 110 c
 
 Wormhole: the 0.2.0 kernel changes, ported.
 
-- **Wormhole kernel 5.3 % faster at the same power: 28.3 -> 29.8 TH/s per chip** (mean over the 8 chips of four n300 boards, one chip loaded at a time, offline, 8-minute runs; paired gain per chip +5.3 %, trimmed mean +5.2 %, range +4.9 to +6.4 %). A pass takes 18 % fewer device cycles (290.1 -> 237.3 M); the chips stay at their 85 W limit and the firmware clock drops (637 -> 548 MHz), so the energy per multiply-accumulate falls by 4.9 % (2.99 -> 2.84 pJ on the core rail).
-  - One matmul MOP per row-chunk (`PB_FOLD=3`), the Wormhole form: MVMUL selects `ADDR_MOD_0..3`, so the end-of-phase, tile and K-step modifiers are reached through the bias bit, as in the stock Wormhole sequence. On one chip +2.1 %.
-  - Exact 1 x 6 block (`PB_W6=1`), with A' transfers of 4 chunks (8 does not fit L1 next to three B' panel slots). On one chip +4.2 % on top.
-  - `PB_HO`, `PB_DEFER`, `PB_BSTG` as on Blackhole; alone they give no measurable gain on Wormhole (8 chips, -0.02 % trimmed).
-  - All are the Wormhole default now; `PB_KERNEL=0.1.0` or `0.2.0` runs the release kernel. Golden-exact on one chip and on a board as a 1 x 2 mesh, with the must-fail control; every share of the 16 measurement runs verified, every completeness check equal ([results/kernel-versions/wormhole.txt](results/kernel-versions/wormhole.txt), [wormhole/README.md](wormhole/README.md)).
-  - Not yet run: pool mining, and both chips of a board mining at once, with the new kernel. With `PEARL_PSPLIT` use even shares; an odd share turns `PB_W6` off.
+- **Wormhole kernel 5.3 % faster at the same power: 28.3 -> 29.8 TH/s per chip** (mean over the 8 chips of four n300 boards, one chip loaded at a time, offline, 8-minute runs; paired gain per chip +5.3 %, trimmed mean +5.2 %, range +4.9 to +6.4 %). A pass takes 18 % fewer device cycles (290.1 -> 237.3 M); the chips stay at their 85 W limit and the firmware clock drops (637 -> 548 MHz), so the energy per multiply-accumulate falls by 5.0 % (2.99 -> 2.84 pJ on the core rail).
+  - One matmul MOP per row-chunk (`PB_FOLD=3`), the Wormhole form: MVMUL selects `ADDR_MOD_0..3`, so the end-of-phase, tile and K-step modifiers are reached through the bias bit, as in the stock Wormhole sequence. It removes most of the non-MVMUL instructions per tile-matmul.
+  - Exact 1 x 6 block (`PB_W6=1`), with A' transfers of 4 chunks (8 does not fit L1 next to three B' panel slots). It halves the A' traffic per MAC; most of the gain comes from it.
+  - `PB_HO`, `PB_DEFER`, `PB_BSTG` as on Blackhole; alone they give no measurable gain on Wormhole (6 chips, -0.02 % trimmed).
+  - All are the Wormhole default now; `PB_KERNEL=0.1.0` or `0.2.0` runs the Wormhole kernel of those releases (`PB_KERNEL` names kernel generations, not releases). Golden-exact on one chip and on a board as a 1 x 2 mesh, with the must-fail control; every share of the 16 measurement runs verified, every completeness check equal ([results/kernel-versions/wormhole.txt](results/kernel-versions/wormhole.txt), [wormhole/README.md](wormhole/README.md)).
+  - One n300 board as a 1 x 2 mesh, the normal Wormhole mode, offline: 55.8 against 52.7 T MAC/s with kernel 0.2.0 on the same board (+6.0 %, equal panel split); a 15-minute pool run through `miner/pearl-miner start` and `stop`: 4 of 4 shares accepted, 0 rejected, 0 invalid, 10 of 10 completeness checks equal, clean stop ([results/kernel-versions/wormhole-mesh-pool.txt](results/kernel-versions/wormhole-mesh-pool.txt)).
+  - `PB_W6` needs an even panel count per chip. An odd `PEARL_PSPLIT` share turns it off, and the miner now prints one warning line naming the fix; use even shares such as `0=30,34`.
+- The A' transfer size on Wormhole follows the library's `PB_W6` decision (4 chunks with W6, 8 without); kernel switches other than 0 or 1 (`PB_FOLD` 0 or 3) are refused, and `pb_open` checks the circular buffers against L1 at open.
 - A refused pass (for example circular buffers beyond L1) makes the Wormhole miner close the chip and exit with code 5, as on Blackhole, instead of aborting.
-- One n300 board of the test host computed wrong hashes with the release kernel too, until an all-board reset (`tt-smi -r`); after it all 8 chips were exact. The miner's share verification and completeness checks are what catch this.
+- One n300 board of the test host computed wrong hashes with the 0.2.0 kernel too, until an all-board reset (`tt-smi -r`); after it all 8 chips were exact. The miner's share verification and completeness checks are what catch this.
 
 ## 0.2.0 (2026-12-14)
 

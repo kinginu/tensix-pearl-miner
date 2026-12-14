@@ -108,4 +108,4 @@ Measured on Blackhole (RESULTS.md section 8, mean over 4 chips): a pass takes 10
 
 Not adopted: TRISC1 hashing some of the NCRISC's faces (`PB_T1H`, `PB_T1HN`, with per-face claims so the pack thread can never wait on TRISC1) is exact and stays available as a switch, but gives nothing measurable once W6 has freed the leader RISCs.
 
-On Wormhole the same changes are ported (unreleased) and are the default there: the row-chunk MOP with the Wormhole address-modifier banks, and the 1 x 6 block with A' transfers of 4 chunks to fit L1; `PB_ONERECT` has no Wormhole counterpart. Per chip +5.3 % at the 85 W cap (RESULTS.md section 8, [wormhole/README.md](../wormhole/README.md)).
+On Wormhole the same changes are ported (0.2.1) and are the default there: the row-chunk MOP with the Wormhole address-modifier banks, and the 1 x 6 block with A' transfers of 4 chunks to fit L1; `PB_ONERECT` has no Wormhole counterpart. Per chip +5.3 % at the 85 W cap (RESULTS.md section 8, [wormhole/README.md](../wormhole/README.md)).

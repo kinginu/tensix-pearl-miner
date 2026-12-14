@@ -1,0 +1,48 @@
+Wormhole kernel 0.2.1 the way the miner runs it: one n300 board as a 1 x 2 mesh (both chips loaded, one process),
+2026-12-14 (UTC). Board first in PCI order, firmware bundle 19.16.0.0, 85 W per ASIC, tt-metal 36e13683, this
+repository's tree (release 0.2.1 code).
+
+1. Offline mining (miner/bench/kernel_ab.sh without PEARL_N300_CHIP: m 16384, 32 panels per chip, a new job every
+   190 s, every share through the official verifier, completeness check every 100th nonce), 10 minutes per run,
+   first 120 s discarded, order 0.2.1, 0.2.0, 0.2.0, 0.2.1. Kernel 0.2.0 = PB_KERNEL=0.1.0 (the Wormhole kernel of
+   0.1.0 and 0.2.0). Panel split equal (32 / 32) unless noted. Per chip: firmware telemetry means (L chip, R chip).
+
+run  kernel / split            board T MAC/s  M cycles/pass  aiclk MHz L / R  W L / R      ASIC C L / R  shares ok   checks equal
+1    0.2.1, 32 / 32            55.83          237.4          519 / 568        84.8 / 81.2  47.7 / 44.7   411 / 411   13 / 13
+2    0.2.0, 32 / 32            52.66          292.5          599 / 677        84.8 / 80.9  48.0 / 44.5   409 / 409   12 / 12
+3    0.2.0, 32 / 32            52.65          292.5          599 / 683        84.7 / 80.5  48.1 / 44.6   410 / 410   12 / 12
+4    0.2.1, 32 / 32            55.80          237.4          519 / 558        84.7 / 81.5  48.0 / 44.9   447 / 447   13 / 13
+5    0.2.1, 31 / 33 (odd)      55.24          297.5          604 / 648        84.7 / 84.3  48.4 / 44.9   432 / 432   13 / 13
+6    0.2.1, 30 / 34            56.45          252.2          551 / 551        81.9 / 84.7  47.9 / 45.1   381 / 381   13 / 13
+
+Run 6 (after run 5, final code) shows an even uneven split for this board: +1.1 % over the equal split, with W6 on.
+Board rate 0.2.1 against 0.2.0, equal split: 55.81 against 52.65 T MAC/s, +6.0 % (pair means; runs 1 and 4 differ by
+0.06 %, runs 2 and 3 by 0.01 %). Cycles per pass are those of the slower chip. With the equal split the faster chip
+waits for the other and stays below its power limit.
+
+Run 5 shows what an old setting gives: the odd share turns PB_W6 off. The miner printed, from miner/env.sh and from
+the library:
+  warning: board 0: PEARL_PSPLIT share 31,33 has an odd panel count, so the 1 x 6 block (PB_W6) is off on this board; use even shares, e.g. 0=30,34
+  pb_open: warning: an odd panel count on a chip (PB_PSPLIT) turns the 1 x 6 block (PB_W6) off; use even shares
+(the second line reads "... use an even --panels and even PEARL_PSPLIT shares" in the final code). Switches in
+effect: PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1 PB_W6=0, A' transfers of 8 chunks.
+
+Controls: every wrong-nonce and perturbed-header control share rejected in every run.
+
+2. Pool smoke test, kernel 0.2.1 defaults, equal split, the normal path: miner/pearl-miner start (supervisor, pool
+   client, one pool_miner process for the board as a 1 x 2 mesh) with --check-every 200 --b-threads 8, HeroMiners,
+   2026-12-14 08:59-09:14 UTC, stopped with miner/pearl-miner stop after 15 minutes.
+
+   effective rate (all of the 892 s, warm-up and job switches included)   53.49 T MAC/s; last 10 minutes 53.34
+   passes                                                                 1,839 (31 finished after their job changed)
+   job setup                                                              25.9 s of 892 s
+   shares submitted / accepted / rejected / pool-stale / local-stale      4 / 4 / 0 / 0 / 0
+   locally invalid                                                        0 (every share checked with the official
+                                                                          verifier and against the reference model)
+   completeness checks                                                    10 of 10 equal (0 missing, 0 extra)
+   stop                                                                   clean: the miner exited with rc 0, the pool
+                                                                          client and supervisor exited, no process
+                                                                          left holding a device
+
+   A smoke test, not a rate comparison: on the pool a new header arrives about every 30 s, and each switch drains the
+   passes in flight, so the pool rate is below the offline rate of part 1.

@@ -4,6 +4,8 @@ Blackhole numbers were measured in 2026-11/12 on one host with two Tenstorrent P
 
 **How we measure kernel versions (the reference metric).** Per-chip kernel figures (rate, cycles per pass, clock, power, efficiency) come from every chip of a machine measured on its own: one chip loaded at a time, the other chips idle, offline mining with share verification and completeness checks (`miner/bench/kernel_ab.sh`), the same tree and shape for every version (m 16384, 32 panels, a new job every 190 s), 8 minutes per version and chip, versions alternated in order from chip to chip, the first 2 minutes of each run discarded. Each quantity is averaged over the chips: the mean, and with 5 or more chips the trimmed mean without the lowest and the highest chip, with fewer chips the median. Version gains are paired per chip (new / old - 1) and averaged the same way (`miner/bench/py/kernel_ab_summary.py`). These figures describe one loaded chip and are not full-machine rates; whole-machine results (several chips at once, pool runs) are a separate quantity and are labelled as such. Earlier single-chip figures are replaced by this metric; the raw files stay in `results/`.
 
+**The comparison figures in the README.** The Blackhole and Wormhole chip bars are this metric, one bar per kernel version (Blackhole: 4 chips of one QuietBox; Wormhole: 8 chips of four n300 boards). The board and box bars are whole machines on a pool with kernel 0.1.0; the Wormhole box is an extrapolation and drawn as an estimate. GPU bars are third-party figures (WhatToMine's GPU table and the READMEs of two open-source GPU miners, one row per source in `results/gpu_reference.csv`); where sources disagree the bar shows the range. Power is the device's input power: the board 12 V input for Blackhole (firmware telemetry of the whole QuietBox with 4 loaded chips; a quarter of it per chip for both kernel versions, so the per-chip input efficiency combines a one-chip-loaded rate with a four-chip input share and is drawn as an estimate), the board power the source reports for the GPUs; Wormhole input power was not measured, only its core rail (marker). Host power is not included anywhere. Revenue uses the difficulty, block reward and price in `results/network.csv`. Data: `results/tenstorrent_measured.csv`; regenerate with `.venv/bin/python tools/make_figures.py`.
+
 ## 1. Headline
 
 | quantity | value | conditions | file |
@@ -115,7 +117,7 @@ Temperature: at the cap each +1 C of ASIC temperature lowers the clock by 3.6-5.
 
 ## 7. Wormhole (n300)
 
-All rows are the release Wormhole kernel (0.1.0 and 0.2.0). Per-chip figures are in section 8 (the reference metric, 8 chips); the rows here are whole boards and earlier development measurements.
+The table rows are kernel 0.1.0 (the Wormhole kernel of 0.1.0 and 0.2.0): whole boards and earlier development measurements. Per-chip figures are in section 8 (the reference metric, 8 chips). Kernel 0.2.1 on one board as a 1 x 2 mesh, the normal mode: offline 55.8 TH/s against 52.7 with kernel 0.2.0 on the same board (+6.0 %, equal panel split, 10 minutes per run, both orders), 56.4 with a 30 / 34 split; on a pool a 15-minute smoke test gave 53.5 TH/s effective with warm-up and job switches, 4 of 4 shares accepted, 0 invalid, 10 of 10 completeness checks equal (`results/kernel-versions/wormhole-mesh-pool.txt`).
 
 Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-12-02 to 2026-12-05 in the development tree and on 2026-12-07 with this repository's tree (build, tests, `mine.sh --dry-run`, `smoke_test.sh`, offline bench, pool start and stop; rows marked "this tree"). File: `results/wormhole/n300.txt`.
 
@@ -125,14 +127,14 @@ Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-1
 | transcript, one core, vs reference model | all exact (k 4160 .. 65536, CT 1..3, T1 and T2 schemes) |
 | transcript overhead, one core | +0.2 % |
 | BLAKE3 per compression (no Zbb on Wormhole) | about 1381 cycles (Blackhole 909) |
-| full chip, golden mode | 0 bad tiles of every nonce, hit lists equal; L chip (8 x 7 and 8 x 8) and R chip (8 x 8, Ethernet dispatch) |
-| full board, golden mode, 1 x 2 mesh | exact: 73,728 hash tiles per nonce, equal and 31 / 33 panel split |
+| full chip, golden mode | 0 bad tiles of every nonce, hit lists equal, on each chip (8 x 7 and 8 x 8 grids; Ethernet dispatch for 8 x 8) |
+| full board, golden mode, 1 x 2 mesh | exact: 73,728 hash tiles per nonce, equal and uneven panel split |
 | firmware limits | TDP 85 W, TDC 160 A, throttle 75 C, aiclk max 1000 MHz |
 | under full load | every chip at 84-85 W, 109-111 A, 770-780 mV: the per-ASIC TDP binds (TDC and the thermal limit do not) |
-| one board, 1 x 2 mesh, timing mode | 52.88 TH/s with an equal panel split; **54.50 TH/s** with 31 (L) / 33 (R) panels |
+| one board, 1 x 2 mesh, timing mode | 52.88 TH/s with an equal panel split; **54.50 TH/s** with an uneven split |
 | **one board on a pool** (L + R mesh) | **53.55 TH/s** effective over 28 min, 84 + 84 W, ASIC 48 / 45 C |
 | **two boards on a pool** (4 chips) | **109.1 TH/s** effective (53.4 + 55.7) over 29 min, 4 x 84 W = 336 W chip power, ASIC at most 50 C; 26 shares accepted, 0 rejected, 0 invalid |
-| one board offline, this tree | 54.32 TH/s (53.88 valid tiles only), 20 min, 442 / 442 shares verified, completeness 25 / 25; L 599 MHz 84.4 W 48.7 C, R 640 MHz 84.4 W 44.5 C |
+| one board offline, this tree | 54.32 TH/s (53.88 valid tiles only), 20 min, 442 / 442 shares verified, completeness 25 / 25; 599-640 MHz, 84.4 W per chip, ASIC 44.5-48.7 C |
 | two boards offline, this tree | 110.94 TH/s (54.29 + 56.65), 5 min, 220 / 220 shares verified, completeness 14 / 14 |
 | one board on a pool, this tree | 53.48 TH/s over 4 min after warm-up, per-minute 53.1-53.6, 2 / 2 shares accepted |
 | two boards on a pool, this tree | **109.02 TH/s** (53.31 + 55.71) over 4.2 min after warm-up, per-minute 52.4-56.0 per board, 4-5 job switches per board (1 new block), 4 / 4 shares accepted; host 4.5 of 32 CPU threads busy |
@@ -142,7 +144,7 @@ Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-1
 
 Correction: an earlier version of this section gave 57.3 TH/s for "L + R together". Those two chip runs were sequential, not simultaneous: two processes cannot share one n300 board (the second waits on the device lock). Both chips of a board must be driven by one process as a 1 x 2 mesh, which couples them to the slower chip; a per-chip panel split (`PEARL_PSPLIT`, miner/README.md) balances the two (with the current kernel use even shares: an odd one turns `PB_W6` off).
 
-Core-count sweep at the 85 W limit (L chip, Tensix dispatch): 56 cores 26.49 TH/s at 628 MHz, 48 cores 26.19 at 721 MHz, 40 cores 25.45 at 838 MHz, 32 cores 22.08 at 909 MHz. All cores at the throttled clock win, as on Blackhole. Power fit: P = 2.96 mW/(core MHz V^2) x cores x f x V^2 + 40.4 W/V^2 x V^2 (rms 1.5 W), with a voltage floor of 775 mV up to about 840 MHz.
+Core-count sweep at the 85 W limit (one chip, Tensix dispatch): 56 cores 26.49 TH/s at 628 MHz, 48 cores 26.19 at 721 MHz, 40 cores 25.45 at 838 MHz, 32 cores 22.08 at 909 MHz. All cores at the throttled clock win, as on Blackhole. Power fit: P = 2.96 mW/(core MHz V^2) x cores x f x V^2 + 40.4 W/V^2 x V^2 (rms 1.5 W), with a voltage floor of 775 mV up to about 840 MHz.
 
 Cycle efficiency at the cap: the configuration with the row leader's NCRISC hashing 3 faces runs 8.6 % more MACs per cycle and 0.8 % more MACs per second, because the firmware lowers the clock by almost as much; removing BLAKE3 completely (a diagnostic, wrong hashes) gains 1.7 %.
 
@@ -150,7 +152,7 @@ Operations: on the four-board host, a reset of one n300 left that board unable t
 
 Power (2026-12-07, no wall meter; RAPL and IPMI need root, and firmware 19.16 publishes no board input or 12 V rail reading). Measured chip core-rail power: about 72 W for all eight chips idle with the devices closed, 44-47 W per board with the device opened and idle (the clock goes to 1000 MHz), 168-170 W per loaded board, 680 W for eight loaded chips (read for 50 s on 2026-12-05). Estimated: 195-215 W per loaded board at its input and 50-70 W idle (voltage-regulator losses, GDDR6, Ethernet, fans), 100-150 W for the host idle plus 10-30 W loaded, 92 % power-supply efficiency; wall power about 330-470 W idle, 530-700 W with one loaded board, 740-920 W with two, **1,130-1,350 W with four (11.3-13.5 A at 100 V)**. Two wall-meter readings would settle it: idle with the devices closed, and two boards mining; per board = (P_two_boards - P_idle) / 2, four boards about P_idle + 4 x per board.
 
-Not measured: the 8-chip configuration, pool mining over many hours, board input power.
+Not measured: four boards mining at once, pool mining over many hours, board input power.
 
 ## 8. Kernel versions
 
@@ -170,16 +172,16 @@ Every share of these runs passed the official verifier (1,368 / 1,368), every co
 
 Board input power was not logged per chip in these runs. Both kernels hold every chip at the same 125 W core-rail limit (124.4 W measured in both), so the efficiency figures at input power use the measured whole-box input power of kernel 0.1.0 (1,054 W for 4 chips) for both versions; for 0.2.0 that is an assumption, not a measurement.
 
-Wormhole: the 8 chips of four n300 boards (firmware bundle 19.16.0.0, 85 W per ASIC), this repository's tree, the release kernel (`PB_KERNEL=0.2.0`) against the current Wormhole default, the port of the same changes (unreleased); 8 chips, so the trimmed mean (without the lowest and highest chip) beside the mean.
+Wormhole: the 8 chips of four n300 boards (firmware bundle 19.16.0.0, 85 W per ASIC), this repository's tree, kernel 0.2.0 (`PB_KERNEL=0.2.0`, the Wormhole kernel of 0.1.0 and 0.2.0) against kernel 0.2.1, the port of the same changes; 8 chips, so the trimmed mean (without the lowest and highest chip) beside the mean.
 
-| quantity (mean over 8 chips; trimmed mean) | release kernel | current kernel | paired change per chip |
+| quantity (mean over 8 chips; trimmed mean) | kernel 0.2.0 | kernel 0.2.1 | paired change per chip |
 |---|---:|---:|---:|
 | effective rate, TH/s | 28.3 (28.5) | **29.8** (29.9) | **+5.3 %** (trimmed +5.2 %, range +4.9 to +6.4 %) |
 | device cycles per pass, M | 290.1 (290.1) | 237.3 (237.3) | -18.2 % |
 | aiclk, MHz | 637 (639) | 548 (550) | -14.1 % |
-| core power (TDP reading), W | 84.7 (84.7) | 84.8 (84.8) | +0.1 % |
+| core power (TDP reading), W | 84.7 (84.7) | 84.8 (84.8) | unchanged |
 | ASIC temperature, C | 44.5 (44.6) | 44.7 (44.7) | |
-| energy per MAC, core rail | 2.99 pJ | 2.84 pJ | -4.9 % |
+| energy per MAC, core rail | 2.99 pJ | 2.84 pJ | -5.0 % |
 
 Every share of these runs passed the official verifier (2,724 / 2,724), every completeness check was equal (178 / 178), every control was rejected. Before an all-board reset one board of the host computed wrong hashes with the release kernel too; after the reset all 8 chips were exact and that board's two chips were measured again (`results/kernel-versions/wormhole.txt`, part C). Same-chip runs of each change: `results/kernel-versions/wormhole-port-ab.txt`.
 

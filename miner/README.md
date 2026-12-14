@@ -60,7 +60,7 @@ Environment (all optional except `TT_METAL_HOME`):
 | `PEARL_PY` | `.venv/bin/python` | Python with numpy, blake3 and the official `pearl_mining` binding |
 | `PEARL_ALLOWED_HOLDERS` | empty | comma-separated command-line substrings of processes that may hold the chips besides the miners (e.g. a read-only power logger) |
 | `PEARL_TT_SMI` | `tt-smi` | tt-smi used for board resets after a hang |
-| `PEARL_PSPLIT` | equal | Wormhole: panels per chip of each board's mesh, `"BOARD=L,R ..."`, e.g. `"0=31,33"`; L + R must equal 2 x `--panels` (64 by default). 31 / 33 gave 54.50 instead of 52.88 TH/s on one board; the best split differs per board; with the current Wormhole kernel use even shares, an odd share turns PB_W6 off |
+| `PEARL_PSPLIT` | equal | Wormhole: panels per chip of each board's mesh, `"BOARD=L,R ..."`, e.g. `"0=30,34"`; L + R must equal 2 x `--panels` (64 by default). an uneven split gave 54.50 instead of 52.88 TH/s on one board with the release kernel; the best split differs per board. Use even shares: an odd share turns PB_W6 off (a warning says so) |
 | `PEARL_JIT_CACHE` | `.jitcache` | per-chip JIT cache root |
 
 Pool configuration fields: `host`, `port`, `tls`, `wallet` (your payout address), `worker`, `agent`, `proof_field` (`plain_proof`), `jsonrpc` (`true` for pools that require `"jsonrpc":"2.0"`). The client speaks the plain-proof Stratum dialect of HeroMiners ([PROTOCOL.md](../docs/PROTOCOL.md) section 19).

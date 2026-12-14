@@ -58,3 +58,11 @@ switches                                   bad / hash tiles   hit lists equal
 defaults (ported set)                      0 / 294,912        yes
 PB_KERNEL=0.2.0 (release kernel)           0 / 294,912        yes
 control PB_BMASK=-2 with the defaults      294,912 / 294,912  no (fails, as required)
+
+Wormhole, one L chip, release 0.2.1 code (A' transfer size chosen from the library's PB_W6 decision), 3 nonces each:
+
+run                               shape          switches in effect                                   result
+defaults                          m 256, P 4     PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1 PB_W6=1 (G 4)  0 bad of 73,728
+PB_KERNEL=0.1.0                   m 256, P 4     all off (G 8)                                        0 bad of 73,728
+defaults, odd panel count         m 512, P 3     PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1 PB_W6=0 (G 8)  0 bad of 110,592; warning printed
+control PB_BMASK=-2               m 256, P 4     defaults                                             every tile bad (fails, as required)
