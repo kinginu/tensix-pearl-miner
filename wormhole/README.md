@@ -1,6 +1,6 @@
 # wormhole: device side for Wormhole (n300, n150)
 
-The Wormhole counterpart of [`blackhole/`](../blackhole/): the same pass schedule, transcript and hashing, built for the Wormhole instruction set and grid. Build, run and pool mining go through the shared entry point (`../mine.sh`, `miner/pearl-miner`), exactly as on Blackhole. Status, kernel 0.2.0 (as in 0.1.0): golden mode on each of the 8 chips of the test host (after an all-board reset; before it one board computed wrong hashes with this kernel too, caught by the miner's checks), offline mining on each of 8 chips, and one and two n300 boards mining on a pool. Kernel 0.2.1 (below): golden mode on one chip with each switch and on one board as a 1 x 2 mesh, offline mining on each of the 8 chips one at a time, one board as a 1 x 2 mesh offline with both kernels (55.8 against 52.7 TH/s) and on a pool for 15 minutes (4 of 4 shares accepted, 0 invalid). Several boards mining at once were not run with kernel 0.2.1.
+The Wormhole counterpart of [`blackhole/`](../blackhole/): the same pass schedule, transcript and hashing, built for the Wormhole instruction set and grid. Build, run and pool mining go through the shared entry point (`../mine.sh`, `miner/pearl-miner`), exactly as on Blackhole. Status, kernel 0.1.0-0.2.0: golden mode on each of the 8 chips of the test host (after an all-board reset; before it one board computed wrong hashes with this kernel too, caught by the miner's checks), offline mining on each of 8 chips, and one and two n300 boards mining on a pool. Kernel 0.2.1 (below): golden mode on one chip with each switch and on one board as a 1 x 2 mesh, offline mining on each of the 8 chips one at a time, one board as a 1 x 2 mesh offline with both kernels (55.8 against 52.7 TH/s) and on a pool for 15 minutes (4 of 4 shares accepted, 0 invalid). Several boards mining at once were not run with kernel 0.2.1.
 
 **One process per n300 board.** Two processes cannot share an n300: the second waits on the device lock until the first exits. The miner therefore opens each board once and drives its L (PCIe) and R (Ethernet) chips as a 1 x 2 mesh (`PEARL_MESH=1x2`, set by `miner/env.sh`). On Wormhole, `--chips` / `PEARL_CHIPS` count boards.
 
@@ -20,7 +20,7 @@ The exactness and transcript probes for Wormhole are in [`probes/wormhole/`](../
 
 Per chip, the reference metric (mean over the 8 chips of four n300 boards, one chip loaded at a time, offline, 8-minute runs; [results/kernel-versions/wormhole.txt](../results/kernel-versions/wormhole.txt)):
 
-| per chip | kernel 0.2.0 (as in 0.1.0) | kernel 0.2.1 |
+| per chip | kernel 0.1.0-0.2.0 | kernel 0.2.1 |
 |---|---:|---:|
 | effective rate | 28.3 TH/s | **29.8 TH/s** (+5.3 %, per chip +4.9 to +6.4 %) |
 | device cycles per pass | 290.1 M | 237.3 M (-18.2 %) |
@@ -28,9 +28,9 @@ Per chip, the reference metric (mean over the 8 chips of four n300 boards, one c
 | core-rail power | 84.7 W | 84.8 W (unchanged) |
 | energy per MAC, core rail | 2.99 pJ | 2.84 pJ |
 
-One board as a 1 x 2 mesh with kernel 0.2.1 ([results/kernel-versions/wormhole-mesh-pool.txt](../results/kernel-versions/wormhole-mesh-pool.txt)): offline 55.8 TH/s against 52.7 with kernel 0.2.0 on the same board (+6.0 %, equal panel split); on a pool 53.5 TH/s effective over a 15-minute smoke test, 4 of 4 shares accepted, 0 invalid.
+One board as a 1 x 2 mesh with kernel 0.2.1 ([results/kernel-versions/wormhole-mesh-pool.txt](../results/kernel-versions/wormhole-mesh-pool.txt)): offline 55.8 TH/s against 52.7 with kernel 0.1.0-0.2.0 on the same board (+6.0 %, equal panel split); on a pool 53.5 TH/s effective over a 15-minute smoke test, 4 of 4 shares accepted, 0 invalid.
 
-Whole boards, with kernel 0.1.0 (development tree unless noted; [results/wormhole/n300.txt](../results/wormhole/n300.txt)):
+Whole boards, with kernel 0.1.0-0.2.0 (development tree unless noted; [results/wormhole/n300.txt](../results/wormhole/n300.txt)):
 
 | quantity | result |
 |---|---|
@@ -53,7 +53,7 @@ Resets: on a four-board host a reset of one n300 left that board unable to open 
 
 ## Kernel switches
 
-The 0.2.0 Blackhole kernel changes (docs/DESIGN.md section 11) are ported to Wormhole and are its default since 0.2.1. Environment variables read by `pb_open`; an unset switch takes the default. `PB_KERNEL=0.1.0` or `0.2.0` sets every default to off, the Wormhole kernel of those releases (A' transfers of 8 chunks); a switch set explicitly still wins. `PB_KERNEL` names kernel generations, not releases, so its values stay 0.1.0 and 0.2.0 in release 0.2.1.
+The 0.2.0 Blackhole kernel changes (docs/DESIGN.md section 11) are ported to Wormhole and are its default since 0.2.1. Environment variables read by `pb_open`; an unset switch takes the default. `PB_KERNEL=0.1.0` or `0.2.0` sets every default to off, kernel 0.1.0-0.2.0 (the Wormhole kernel of those releases, A' transfers of 8 chunks); a switch set explicitly still wins. `PB_KERNEL` names kernel generations, not releases, so its values stay 0.1.0 and 0.2.0 in release 0.2.1.
 
 | switch | default | effect on Wormhole |
 |---|---|---|

@@ -4,7 +4,7 @@ A mining megakernel for [Pearl](https://github.com/pearl-research-labs/pearl) (P
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/hashrate-dark.png">
-  <img alt="Hashrate per device: Blackhole chip 91 with kernel 0.1.0 and 98 with kernel 0.2.0 (mean of 4 chips, one at a time), P300 board 168-173, QuietBox 341 (kernel 0.1.0, pool), Wormhole chip 28 with kernel 0.2.0 and 30 with kernel 0.2.1 (mean of 8 chips, one at a time), n300 board 53-56 TH/s, Wormhole box of 4 n300 about 208-224 TH/s extrapolated; RTX 5090 415-444, RTX 4090 235-330, RTX 4070 Ti 142-168, RTX 3090 110-125, RTX 4070 105-115 TH/s" src="docs/img/hashrate-light.png">
+  <img alt="Hashrate per device: Blackhole chip 91 with kernel 0.1.0 and 98 with kernel 0.2.0 (mean of 4 chips, one at a time), P300 board 168-173, QuietBox 341 (kernel 0.1.0, pool), Wormhole chip 28 with kernel 0.1.0-0.2.0 and 30 with kernel 0.2.1 (mean of 8 chips, one at a time), n300 board 53-56 TH/s (kernel 0.1.0-0.2.0, pool; 55.8 with kernel 0.2.1 offline, in the table below), Wormhole box of 4 n300 about 208-224 TH/s extrapolated (kernel 0.1.0-0.2.0); RTX 5090 415-444, RTX 4090 235-330, RTX 4070 Ti 142-168, RTX 3090 110-125, RTX 4070 105-115 TH/s" src="docs/img/hashrate-light.png">
 </picture>
 
 <picture>
@@ -27,10 +27,10 @@ Tenstorrent bars are per-chip averages by kernel version (each chip of a machine
 | Blackhole chip, kernel 0.1.0 (same method) | 91.3 | ~264 input (124 core rail) | 0.35 (0.73 core) | 1.15 |
 | P300 board (2 ASICs), kernel 0.1.0, pool | 168-173 | 527 input (248 core rail) | 0.32-0.33 (0.69 core) | 2.11-2.18 |
 | QuietBox (4 ASICs), kernel 0.1.0, pool | 341 | 1,054 input (495 core rail) | 0.32 (0.69 core) | 4.28 |
-| Wormhole chip, kernel 0.2.0 (mean of 8, one loaded at a time, offline) | 28.3 | input not measured (84.7 core rail) | - (0.33 core) | 0.36 |
+| Wormhole chip, kernel 0.1.0-0.2.0 (mean of 8, one loaded at a time, offline) | 28.3 | input not measured (84.7 core rail) | - (0.33 core) | 0.36 |
 | Wormhole chip, kernel 0.2.1 (same method) | 29.8 | input not measured (84.8 core rail) | - (0.35 core) | 0.37 |
-| n300 board (2 ASICs), kernel 0.1.0, pool | 53.3-55.7 | input not measured (168 core rail) | - (0.32 core) | 0.67-0.70 |
-| Wormhole box, 4 x n300 (8 ASICs), kernel 0.1.0, *extrapolated* | *about 218 (208-224)* | input not measured (680 core rail; wall estimate 1,130-1,350 with host) | - (0.32 core) | *about 2.74 (2.61-2.81)* |
+| n300 board (2 ASICs), kernel 0.1.0-0.2.0, pool | 53.3-55.7 | input not measured (168 core rail) | - (0.32 core) | 0.67-0.70 |
+| Wormhole box, 4 x n300 (8 ASICs), kernel 0.1.0-0.2.0, *extrapolated* | *about 218 (208-224)* | input not measured (680 core rail; wall estimate 1,130-1,350 with host) | - (0.32 core) | *about 2.74 (2.61-2.81)* |
 | RTX 5090 | 415-444 | 560-571 | 0.74-0.79 | 5.21-5.57 |
 | RTX 4090 | 235-330 | 370-450 | 0.73-0.89 | 2.95-4.14 |
 | RTX 4070 Ti | 142-168 | 190-256 | 0.66-0.75 | 1.78-2.11 |
@@ -84,7 +84,7 @@ Options: `--pool-host HOST` (default `de.pearl.herominers.com`; HeroMiners also 
 
 Tested on (0.2.1, Blackhole grid changes): one Blackhole P300c chip, firmware bundle 19.15.0.0, tt-metal `b0eb80aa` with one unrelated ttnn kernel fix: golden mode at 110 workers and on reduced grids, offline mining and a 15-minute pool run at 110 workers; with the tt-metal patch of [patches/](patches/), golden mode and offline mining at 120 workers ([results/grids/blackhole.txt](results/grids/blackhole.txt)). Tested on (0.2.0): Blackhole P300c, firmware bundle 19.15.0.0, tt-metal `b0eb80aa` with one unrelated ttnn kernel fix: golden mode of both kernels on one chip, offline mining with both kernels on each of the 4 chips of one box; Wormhole n300: the 0.2.0 host code in golden mode on one L chip (the 1 x 2 mesh path and pool mining were not re-run for 0.2.0). Tested on (0.1.0): Blackhole P300c, 1 to 4 chips per box on two boxes, firmware bundles 19.15.0.0 and 19.17.1.0; Wormhole n300, firmware bundle 19.16.0.0: exactness, the transcript, a single chip, and one and two boards offline and on the pool with this repository's tree (`mine.sh --dry-run`, `smoke_test.sh`, the offline bench and `pearl-miner start`/`stop`), with both chips of a board driven by one process as a 1 x 2 mesh. Four Wormhole boards mining at once have not been measured.
 
-Tested on (0.2.1, Wormhole kernel): four n300 boards (8 chips), firmware bundle 19.16.0.0, tt-metal `36e13683`: golden mode on one chip with each switch and with all of them, and of the defaults on one board as a 1 x 2 mesh, with the must-fail control; offline mining with kernel 0.2.0 and 0.2.1 on each of the 8 chips, one chip at a time; one board as a 1 x 2 mesh offline with both kernels and on a pool for 15 minutes through `pearl-miner start` and `stop`. Several boards mining at once were not run with kernel 0.2.1.
+Tested on (0.2.1, Wormhole kernel): four n300 boards (8 chips), firmware bundle 19.16.0.0, tt-metal `36e13683`: golden mode on one chip with each switch and with all of them, and of the defaults on one board as a 1 x 2 mesh, with the must-fail control; offline mining with kernel 0.1.0-0.2.0 and kernel 0.2.1 on each of the 8 chips, one chip at a time; one board as a 1 x 2 mesh offline with both kernels and on a pool for 15 minutes through `pearl-miner start` and `stop`. Several boards mining at once were not run with kernel 0.2.1.
 
 ## Measured results
 
@@ -100,7 +100,7 @@ Mean over the 4 chips of one QuietBox; each chip measured alone (one chip loaded
 | core-rail power | 124.4 W | 124.4 W |
 | energy per MAC, core rail | 1.36 pJ | 1.27 pJ |
 
-| Wormhole, per chip (mean of 8 chips of four n300 boards) | kernel 0.2.0 (as in 0.1.0) | kernel 0.2.1 |
+| Wormhole, per chip (mean of 8 chips of four n300 boards) | kernel 0.1.0-0.2.0 | kernel 0.2.1 |
 |---|---:|---:|
 | effective rate | 28.3 TH/s | **29.8 TH/s** (+5.3 %, per chip +4.9 to +6.4 %) |
 | device cycles per pass | 290.1 M | 237.3 M (-18.2 %) |
@@ -108,7 +108,7 @@ Mean over the 4 chips of one QuietBox; each chip measured alone (one chip loaded
 | core-rail power | 84.7 W | 84.8 W |
 | energy per MAC, core rail | 2.99 pJ | 2.84 pJ |
 
-Before an all-board reset one n300 board of the test host computed wrong hashes with the 0.2.0 kernel too; the miner's share verification and completeness checks caught it, and after the reset all 8 chips were exact. The Wormhole rows below are whole boards with kernel 0.1.0 ([results/kernel-versions/wormhole.txt](results/kernel-versions/wormhole.txt)).
+Before an all-board reset one n300 board of the test host computed wrong hashes with kernel 0.1.0-0.2.0 too; the miner's share verification and completeness checks caught it, and after the reset all 8 chips were exact. The Wormhole rows below are whole boards with kernel 0.1.0-0.2.0 unless labelled ([results/kernel-versions/wormhole.txt](results/kernel-versions/wormhole.txt)).
 
 ### Whole machines
 
@@ -122,9 +122,9 @@ Several chips at once; kernels as labelled (Blackhole rows without a label: kern
 | QuietBox power | 495 W core rail, **1,054 W** board input | firmware telemetry; host not included |
 | second QuietBox on a pool | **340.8 TH/s** effective | independent machine, firmware 19.17.1.0; one steady hour, 232 of 232 shares accepted; 1,077 W board input (1,207 W max) |
 | two Blackhole chips on a pool, kernel 0.2.0 | stable for 50.4 h | 3,912 shares accepted, 0 rejected, 0 locally invalid, 783 of 783 completeness checks equal, no hangs or restarts |
-| n300 board, kernel 0.2.1, 1 x 2 mesh offline | **55.8 TH/s** (52.7 with kernel 0.2.0 on the same board, +6.0 %) | equal panel split, 10 minutes per run, both orders; every share and completeness check exact |
+| n300 board, kernel 0.2.1, 1 x 2 mesh offline | **55.8 TH/s** (52.7 with kernel 0.1.0-0.2.0 on the same board, +6.0 %) | equal panel split, 10 minutes per run, both orders; every share and completeness check exact |
 | n300 board, kernel 0.2.1, on a pool | 53.5 TH/s effective over 15 min, warm-up and job switches included | smoke test through `pearl-miner start` and `stop`: 4 of 4 shares accepted, 0 rejected, 0 invalid, 10 of 10 completeness checks equal |
-| Wormhole n300 board on a pool, kernel 0.1.0 | **53.55 TH/s** effective | both chips as one 1 x 2 mesh process, 28 min, 84 + 84 W chip power, ASIC 48 / 45 C |
+| Wormhole n300 board on a pool, kernel 0.1.0-0.2.0 | **53.55 TH/s** effective | both chips as one 1 x 2 mesh process, 28 min, 84 + 84 W chip power, ASIC 48 / 45 C |
 | two n300 boards on a pool | **109.1 TH/s** effective (53.4 + 55.7) | 29 min, 4 x 84 W = 336 W chip power, ASIC at most 50 C; 26 shares accepted, 0 rejected, 0 invalid |
 | two n300 boards, this repository's tree | **109.0 TH/s** on the pool (53.3 + 55.7), 110.9 offline | pool: 4.2 min after warm-up, per-minute 52.4-56.0 per board, 4 of 4 shares accepted; offline: 5 min, 220 of 220 shares verified, completeness 14 of 14 |
 | one n300 board offline, this repository's tree | 54.3 TH/s | 20 min, 442 of 442 shares verified, completeness 25 of 25, 84 + 84 W chip power, ASIC 49 / 45 C |
