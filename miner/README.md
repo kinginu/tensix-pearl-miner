@@ -21,7 +21,7 @@
 | `py/bshare.py` | B' generated once per pool header into `/dev/shm`, shared by the chips |
 | `py/supervisor.py` | restarts, hang recovery (board reset), thermal stop |
 | `py/status.py`, `py/stage_summary.py`, `py/summarize.py` | status screen and log summaries |
-| `bench/` | Blackhole multi-chip offline benchmark (`run_box.sh`) with telemetry, host monitor and thermal watchdog; `bench/py/` summaries and the power model |
+| `bench/` | Blackhole multi-chip offline benchmark (`run_box.sh`) with telemetry, host monitor and thermal watchdog; kernel-version comparison on one chip (`kernel_ab.sh`); `bench/py/` summaries and the power model |
 | `tests/` | host-side tests that need no device |
 
 ## Chip numbering
@@ -92,6 +92,8 @@ miner/pearl-miner offline 0 --mode timing --m 16384 --panels 32 --passes 14
 TMO=1500 miner/pearl-miner offline 0 --mode mine --tag mine --minutes 12 --check-every 25 --nominal-tmacs 95
 .venv/bin/python miner/py/summarize.py logs/offline
 ```
+
+Kernel-version comparison (the reference metric of docs/RESULTS.md section 8), one chip at a time with the rest of the machine idle: `miner/bench/kernel_ab.sh CHIP OUT 8 v010:PB_KERNEL=0.1.0 v020` for each chip (swap the order on every other chip), then `.venv/bin/python miner/bench/py/kernel_ab_summary.py OUT_PARENT v010 v020` over the directories `OUT_PARENT/chipN`. On Wormhole set `PEARL_N300_CHIP=L` or `R` to load one chip of a board.
 
 Multi-chip offline benchmark on Blackhole (four loaded chips draw over 1 kW at the board inputs, so it needs an explicit opt-in): `ALLOW_MULTI_CHIP=1 miner/bench/run_box.sh TAG 16 20 0 1 2 3 -- --check-every 100 --check-threads 2 --nominal-tmacs 95 --b-threads 4`, then `.venv/bin/python miner/bench/py/box_summary.py logs/bench/TAG`. Board input power appears in the summary only if a board power log (`ttpower-YYYYMMDD.csv`, columns `timestamp_utc`, one column per board in W, total W) is found in `PEARL_BOARD_POWER_DIR`.
 
