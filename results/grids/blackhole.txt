@@ -1,7 +1,7 @@
 Blackhole worker grids, Ethernet dispatch and staged start, 2026-12-14 (UTC).
 
 One P300c chip (chip 2 of a QuietBox, the other three chips idle), firmware bundle 19.15.0.0, firmware limit 125 W per
-ASIC (core rail), tt-metal upstream b0eb80aa with one unrelated ttnn kernel fix (as in
+ASIC (core rail), tt-metal upstream b0eb80aa plus one local change outside the files the miner uses (as in
 results/kernel-versions/blackhole.txt), this repository's tree.
 The device library takes the grid from tt-metal; the reduced grids are the first columns / rows of the 11 x 10 grid
 (PB_GRID_NX / PB_GRID_NY). "rect": the A' multicast per grid row, "one" = one rectangle over both worker runs (NoC
@@ -17,11 +17,13 @@ Stock tt-metal refuses to open the P300c chip with Ethernet dispatch, before any
     (tt::umd::SocDescriptor::translate_coord_to, from L1BankingAllocator::generate_config)
 The miner prints that message and stops (pb_open -9, exit code 6); the next open with the default Tensix dispatch
 worked. There are two independent causes, both on every Blackhole board with Ethernet: the Ethernet-dispatch core
-descriptor lists logical Ethernet cores 0..13 while a chip has 12 (the firmware always turns two off), and, once
-that is fixed, the dispatch kernels do not fit the 24 KiB link budget for kernels on idle Ethernet cores (shared
+descriptor (tt_metal/core_descriptors/blackhole_140_arch_eth_dispatch.yaml) lists logical Ethernet cores 0..13,
+while UMD numbers logical Ethernet cores over the enabled channels only (device/coordinates/blackhole_coordinate_manager.cpp)
+and the public firmware leaves at most 12 of the 14 enabled (tt-zephyr-platforms lib/tenstorrent/bh_arc/harvesting.c),
+12 on the P300c; and, once that is fixed, the dispatch kernels do not fit the 24 KiB link budget for kernels on idle Ethernet cores (shared
 with the firmware text). Both were still present on upstream main of 2026-12-14. With the two-part patch in
-patches/ (section 6) the chip opens with 12 x 10 = 120 workers. 130 and 140 workers need chips with 14 Tensix
-columns and were not run.
+patches/ (section 6) the chip opens with 12 x 10 = 120 workers. 130 and 140 workers (the 14-column unharvested
+grid of tt-metal's core descriptors) were not run.
 
 2. Golden mode (every hash tile of 3 nonces, both slots, against the reference model)
 
@@ -115,7 +117,7 @@ Without the ramp the two warm-up passes and the first mining pass start at 1350 
 the warm-up passes drew 46-48 W, and from the first mining passes on the samples swing between about 60 and 170 W
 from pass to pass, at a clock that stays at or near 1350 MHz until the power limit acts, until the ramp ends. Load
 changes within a pass are below the telemetry's resolution. Conclusion: no reduction of the rise or the peak is
-visible at telemetry resolution; a benefit for supply load steps is unproven.
+visible at telemetry resolution.
 Not measured: the cost of the ramps that restart after an idle gap of more than 2 s during pool mining (job
 switches with a slow setup).
 
@@ -135,7 +137,8 @@ chip at once with the message in the status screen and did not restart it.
 6. 120 workers with Ethernet dispatch (tt-metal with patches/tt-metal-blackhole-eth-dispatch.patch)
 
 One P300c chip (chip 0 of the box for the mining runs), firmware 19.15.0.0, tt-metal upstream b0eb80aa with the
-unrelated ttnn kernel fix and this repository's patch; this repository's device code. Layout at open: "12 x 10 = 120 workers
+local change outside the files the miner uses and this repository's patch; this repository's device code. Layout at
+open: "12 x 10 = 120 workers
 (device grid 12 x 10), Ethernet dispatch, NoC columns 1..7,10..14, A' multicast: one rectangle per row over columns
 1..14 (non-Tensix columns 8,9 between the runs)".
 

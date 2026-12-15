@@ -119,7 +119,7 @@ Temperature: at the cap each +1 C of ASIC temperature lowers the clock by 3.6-5.
 
 The table rows are kernel 0.1.0-0.2.0 (the Wormhole kernel of releases 0.1.0 and 0.2.0): whole boards and earlier development measurements. Per-chip figures are in section 8 (the reference metric, 8 chips). Kernel 0.2.1 on one board as a 1 x 2 mesh, the normal mode: offline 55.8 TH/s against 52.7 with kernel 0.1.0-0.2.0 on the same board (+6.0 %, equal panel split, 10 minutes per run, both orders), 56.4 with a 30 / 34 split; on a pool a 15-minute smoke test gave 53.5 TH/s effective with warm-up and job switches, 4 of 4 shares accepted, 0 invalid, 10 of 10 completeness checks equal (`results/kernel-versions/wormhole-mesh-pool.txt`).
 
-Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-12-02 to 2026-12-05 in the development tree and on 2026-12-07 with this repository's tree (build, tests, `mine.sh --dry-run`, `smoke_test.sh`, offline bench, pool start and stop; rows marked "this tree"). File: `results/wormhole/n300.txt`.
+Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-12-02 to 2026-12-05 with an earlier, unpublished state of this code and on 2026-12-07 with this repository's tree (build, tests, `mine.sh --dry-run`, `smoke_test.sh`, offline bench, pool start and stop; rows marked "this tree"). File: `results/wormhole/n300.txt`.
 
 | quantity | result |
 |---|---|
@@ -139,7 +139,7 @@ Measured on n300 boards (tt-metal `36e13683`, firmware bundle 19.16.0.0), 2026-1
 | one board on a pool, this tree | 53.48 TH/s over 4 min after warm-up, per-minute 53.1-53.6, 2 / 2 shares accepted |
 | two boards on a pool, this tree | **109.02 TH/s** (53.31 + 55.71) over 4.2 min after warm-up, per-minute 52.4-56.0 per board, 4-5 job switches per board (1 new block), 4 / 4 shares accepted; host 4.5 of 32 CPU threads busy |
 | four boards (8 chips), *extrapolated* | *about 218 TH/s, range 208-224* (2 x the two-board pool rate; low end 4 x the slower board less 2 % for thermal coupling, high end 4 x the faster board); offline basis 221.9 |
-| four boards (8 chips) | not measured: started, but the site's electrical circuit could not carry the additional load |
+| four boards (8 chips) | not measured: started, but the run was cut short by a power interruption |
 | efficiency | 0.32-0.33 TH/s per W on the core rail (TDP reading); board input power is not available from this firmware |
 
 Correction: an earlier version of this section gave 57.3 TH/s for "L + R together". Those two chip runs were sequential, not simultaneous: two processes cannot share one n300 board (the second waits on the device lock). Both chips of a board must be driven by one process as a 1 x 2 mesh, which couples them to the slower chip; a per-chip panel split (`PEARL_PSPLIT`, miner/README.md) balances the two (with the current kernel use even shares: an odd one turns `PB_W6` off).
@@ -150,7 +150,7 @@ Cycle efficiency at the cap: the configuration with the row leader's NCRISC hash
 
 Operations: on the four-board host, a reset of one n300 left that board unable to open (Ethernet heartbeat timeout) and only a reset of all boards recovered it, so the supervisor stops every board and resets all of them after a hang.
 
-Power (2026-12-07, no wall meter; RAPL and IPMI need root, and firmware 19.16 publishes no board input or 12 V rail reading). Measured chip core-rail power: about 72 W for all eight chips idle with the devices closed, 44-47 W per board with the device opened and idle (the clock goes to 1000 MHz), 168-170 W per loaded board, 680 W for eight loaded chips (read for 50 s on 2026-12-05). Estimated: 195-215 W per loaded board at its input and 50-70 W idle (voltage-regulator losses, GDDR6, Ethernet, fans), 100-150 W for the host idle plus 10-30 W loaded, 92 % power-supply efficiency; wall power about 330-470 W idle, 530-700 W with one loaded board, 740-920 W with two, **1,130-1,350 W with four (11.3-13.5 A at 100 V)**. Two wall-meter readings would settle it: idle with the devices closed, and two boards mining; per board = (P_two_boards - P_idle) / 2, four boards about P_idle + 4 x per board.
+Power (2026-12-07; wall power was not measured, and firmware 19.16 publishes no board input or 12 V rail reading). Measured chip core-rail power: about 72 W for all eight chips idle with the devices closed, 44-47 W per board with the device opened and idle (the clock goes to 1000 MHz), 168-170 W per loaded board, 680 W for eight loaded chips (read for 50 s on 2026-12-05). Estimated: 195-215 W per loaded board at its input and 50-70 W idle (voltage-regulator losses, GDDR6, Ethernet, fans), 100-150 W for the host idle plus 10-30 W loaded, 92 % power-supply efficiency; wall power about 330-470 W idle, 530-700 W with one loaded board, 740-920 W with two, **1,130-1,350 W with four (11.3-13.5 A at 100 V)**. Two wall-meter readings would settle it: idle with the devices closed, and two boards mining; per board = (P_two_boards - P_idle) / 2, four boards about P_idle + 4 x per board.
 
 Not measured: four boards mining at once, pool mining over many hours, board input power.
 

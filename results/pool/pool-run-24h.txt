@@ -1,4 +1,4 @@
-Pool run: 4 Blackhole chips (two P300c boards), HeroMiners PPS+ (TLS, Japan endpoint), share difficulty 2,097,152
+Pool run: 4 Blackhole chips (two P300c boards), HeroMiners PPS+ (TLS, a regional endpoint), share difficulty 2,097,152
 (2^21; one share per 2^53 MAC on average). Pool client, supervisor and miners as in miner/.
 
 Window: 2026-12-03 07:37:45 UTC (supervisor start) to 2026-12-04 07:26:04 UTC (last status snapshot), 85,699 s

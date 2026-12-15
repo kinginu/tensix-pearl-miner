@@ -234,7 +234,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         return fail(-4);
     }
     // PB_ONERECT: one rectangle over all runs. Only if every column it spans between the runs holds no Tensix core in
-    // tt-metal's soc descriptor (the firmware opts those NIUs out of multicast); otherwise one rectangle per run.
+    // tt-metal's soc descriptor; otherwise one rectangle per run.
     bool one = false;
     std::string rect_why;
     if (runs.size() == 1) {

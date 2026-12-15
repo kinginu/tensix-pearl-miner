@@ -6,8 +6,8 @@ Subject: [PATCH] Blackhole: keep Dest clock gating on
 BRISC firmware wrote RISCV_DEBUG_REG_DEST_CG_CTRL = 0 in device_setup,
 which turns off the 24 Dst register-file clock gaters that the
 hardware enables from reset (0xFFFF_FF01). Write the reset value
-instead. The write came in with the 2024 Blackhole bring-up without a
-stated reason.
+instead. The upstream commit that added the write (55b8fcdf) gives
+no reason in its message or comment.
 ---
  tt_metal/hw/firmware/src/tt-1xx/brisc.cc | 4 ++--
  1 file changed, 2 insertions(+), 2 deletions(-)

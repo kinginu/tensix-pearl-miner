@@ -9,13 +9,13 @@
 # The address may also come from PEARL_ADDRESS. Options (environment variable in brackets):
 #   --pool-host HOST    pool endpoint (PEARL_POOL_HOST; default: the pool host in miner/config.example.json)
 #   --pool-port PORT    (PEARL_POOL_PORT; default from miner/config.example.json)
-#   --worker NAME       worker name shown by the pool (PEARL_WORKER; default: the short host name)
+#   --worker NAME       worker name shown by the pool (PEARL_WORKER; default: rig1)
 #   --chips "0 1"       chips to mine on (PEARL_CHIPS; default: every chip found). On Wormhole the numbers are boards:
 #                       one process drives both chips of an n300 board
 #   --dispatch-eth      Blackhole: tt-metal dispatch on Ethernet cores, so its Tensix dispatch column mines too
 #                       (PB_DISPATCH_ETH=1; needs the tt-metal patch in patches/README.md). Wormhole: the default
 #   --ramp-ms MS        Blackhole: start the grid rows one after the other for MS milliseconds (PB_RAMP_MS; default
-#                       off). Experimental; an effect on supply load steps has not been shown
+#                       off). Experimental; no reduction of the start-up power rise was visible in telemetry
 #   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)
 #   --dry-run           detect, write the config and print every command without building or opening a device
 # Requires TT_METAL_HOME: a built tt-metal tree. Everything else is created on the first run.
@@ -44,7 +44,7 @@ esac
 ADDR=${PEARL_ADDRESS:-}
 HOST=${PEARL_POOL_HOST:-}
 PORT=${PEARL_POOL_PORT:-}
-WORKER=${PEARL_WORKER:-$(hostname -s 2>/dev/null || echo rig1)}
+WORKER=${PEARL_WORKER:-rig1}
 CHIPS=${PEARL_CHIPS:-}
 DRY=0
 SKIP_CHECK=0

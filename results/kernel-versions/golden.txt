@@ -47,8 +47,8 @@ PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1 PB_W6=1   same                           
 controls (PB_BMASK=-2) with each of these sets   m 256 P 4                                                  every tile bad (fails, as required)
 
 One board (the third in PCI order) failed golden mode on its L chip with the release kernel as well (303-1,563 of
-24,576 hash tiles wrong per nonce, m 256, P 4), also with the development tree the original Wormhole measurements
-came from. After one all-board reset every one of the 8 chips was exact with the release kernel (m 256, P 4, 3 nonces,
+24,576 hash tiles wrong per nonce, m 256, P 4), also with an earlier, unpublished state of this code, which the original
+Wormhole measurements came from. After one all-board reset every one of the 8 chips was exact with the release kernel (m 256, P 4, 3 nonces,
 0 bad of 73,728 each); see wormhole.txt.
 
 Wormhole, one board as a 1 x 2 mesh, the current defaults (the ported set PB_FOLD=3 PB_HO=1 PB_DEFER=1 PB_BSTG=1

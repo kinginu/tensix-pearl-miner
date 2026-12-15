@@ -1,6 +1,6 @@
 Blackhole kernel versions 0.1.0 and 0.2.0, the reference metric (docs/RESULTS.md section 8), 2026-12-14 (UTC).
 
-One QuietBox (2 x P300c, 4 Blackhole chips), firmware limits 125 W per ASIC (core rail), tt-metal upstream b0eb80aa (with one unrelated ttnn kernel fix on top). This
+One QuietBox (2 x P300c, 4 Blackhole chips), firmware limits 125 W per ASIC (core rail), tt-metal upstream b0eb80aa (plus one local change outside the files the miner uses). This
 repository's tree; 0.1.0 = the same tree with PB_KERNEL=0.1.0 (all 0.2.0 switches off), 0.2.0 = the defaults.
 Each chip on its own: the other three chips idle (devices closed), offline mining (miner/bench/kernel_ab.sh: m 16384,
 32 panels, a new synthetic job every 190 s, every share through the official verifier, completeness check every 100th

@@ -22,13 +22,13 @@ The mesh couples both chips to the slower one; giving the faster R chip more pan
 Golden mode in mesh mode: exact (every hash tile of 3 nonces equal to the reference model, 73,728 hash tiles per
 nonce), with the equal and the 31 / 33 split.
 
-Pool mining (HeroMiners, worker on the same wallet, development tree; effective rate = all tiles processed / wall time):
+Pool mining (HeroMiners, worker on the same wallet, an earlier, unpublished state of this code; effective rate = all tiles processed / wall time):
 
 configuration                         wall     T MAC/s effective   shares accepted / rejected / invalid   chip power        ASIC C
 one L chip alone                      -        26.1                10 / 0 / 0                             -                 -
 one board (L + R mesh)                28 min   53.55               -                                      84 + 84 W         48 / 45
 two boards (4 chips), 2 processes     29 min   109.1 (53.4 + 55.7) 26 / 0 / 0 in total                    4 x 84 W = 336 W  max 50
-four boards (8 chips)                 started, NOT measured: the site's electrical circuit could not carry the load
+four boards (8 chips)                 started, NOT measured: the run was cut short by a power interruption
 
 Board input power is not available from this firmware; only chip (core-rail) power is known.
 
@@ -86,8 +86,8 @@ state                                 core-rail W
 1 board loaded                        168-170
 2 boards loaded                       338-339
 8 chips loaded (50 s, 2026-12-05)     680
-Not available without root or from this firmware: board 12 V input, per-rail current, CPU package power (RAPL),
-the power supply (IPMI). Estimated wall power (board losses beyond the core rail 25-45 W per loaded board, idle board
+Not measured: wall power, host CPU power, board 12 V input and per-rail current (firmware 19.16 publishes no board
+input reading). Estimated wall power (board losses beyond the core rail 25-45 W per loaded board, idle board
 50-70 W, host 100-150 W idle +10-30 W loaded, power supply 92 %):
 idle 330-470 W; 1 board 530-700 W; 2 boards 740-920 W; 4 boards 1,130-1,350 W = 11.3-13.5 A at 100 V.
 To settle it: read a wall meter at idle (devices closed) and with two boards mining; per board = (P2 - Pidle) / 2,

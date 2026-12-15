@@ -14,8 +14,8 @@ Board input power (firmware INPUT_POWER of both boards): 1,077 W mean, 1,207 W m
 idle with the devices open.
 The first box did 337.4 T MAC/s in the same hour.
 
-Chip 1 sits at the 800 MHz minimum clock: its leakier silicon reaches the 125 W limit at a lower clock than the other
-three, so it mines about 79 instead of about 86 T MAC/s: chip-to-chip variation in the silicon.
+Chip 1 ran at 803 MHz, near the 800 MHz minimum clock, at 75.5 C under the same 125 W TDP limit, and mined 78.8 T MAC/s;
+the other three ran at 869-908 MHz and 70.9-74.0 C and mined 85.5-89.3 T MAC/s.
 
 The kernels also build and run on a newer tt-metal (commit b3101d25), whose tree already contains the [[nodiscard]]
 fix.

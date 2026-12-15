@@ -30,7 +30,7 @@ Per chip, the reference metric (mean over the 8 chips of four n300 boards, one c
 
 One board as a 1 x 2 mesh with kernel 0.2.1 ([results/kernel-versions/wormhole-mesh-pool.txt](../results/kernel-versions/wormhole-mesh-pool.txt)): offline 55.8 TH/s against 52.7 with kernel 0.1.0-0.2.0 on the same board (+6.0 %, equal panel split); on a pool 53.5 TH/s effective over a 15-minute smoke test, 4 of 4 shares accepted, 0 invalid.
 
-Whole boards, with kernel 0.1.0-0.2.0 (development tree unless noted; [results/wormhole/n300.txt](../results/wormhole/n300.txt)):
+Whole boards, with kernel 0.1.0-0.2.0 (an earlier, unpublished state of this code unless noted; [results/wormhole/n300.txt](../results/wormhole/n300.txt)):
 
 | quantity | result |
 |---|---|
@@ -38,7 +38,7 @@ Whole boards, with kernel 0.1.0-0.2.0 (development tree unless noted; [results/w
 | one board, 1 x 2 mesh, timing mode | 52.88 TH/s with an equal panel split, **54.50 TH/s** with an uneven split |
 | one board on a pool | **53.55 TH/s** effective over 28 min, 84 + 84 W chip power, ASIC 48 / 45 C |
 | two boards on a pool | **109.1 TH/s** effective (53.4 + 55.7) over 29 min, 4 x 84 W = 336 W, ASIC at most 50 C; 26 shares accepted, 0 rejected, 0 invalid |
-| four boards (8 chips) | not measured: the site's electrical circuit could not carry the additional load |
+| four boards (8 chips) | not measured: the run was cut short by a power interruption |
 | limits | per-ASIC TDP 85 W binds; TDC 160 A and the 75 C thermal limit do not; firmware bundle 19.16.0.0 |
 | efficiency | 0.32-0.33 TH/s per W on the core rail; board input power is not available from this firmware |
 | fewer cores at a higher clock | always slower at the 85 W limit (26.5 TH/s with 56 cores, 22.1 with 32) |

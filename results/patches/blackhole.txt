@@ -104,9 +104,10 @@ chip  Tensix, 110 workers   Ethernet, 120 workers   gain
 3     95.71 (866 MHz)       96.60 (802 MHz)         +0.91 %
 
 Mean +1.17 % (median +0.92 %); cycles per pass equal (204.7 M), core power equal (124.2-124.6 W). With 120 workers
-chips 2 and 3 spent 64 % and 90 % of the telemetry samples (5 Hz) at or below 805 MHz: the firmware's clock floor is
-800 MHz, and below it the firmware does not throttle (the P300c table has no kernel throttling at the floor), so
-power at the floor stays at about 125 W and the extra cores only partly turn into rate.
+chips 2 and 3 spent 64 % and 90 % of the telemetry samples (5 Hz) at or below 805 MHz; the P300c firmware table sets
+asic_fmin: 800 and kernel_throttler_at_floor_en: false (tt-zephyr-platforms
+boards/tenstorrent/tt_blackhole/spirom_data_tables/P300C_L/fw_table.txt). Core power at the floor stayed at about
+125 W, and the extra cores only partly turn into rate.
 
 6. Other power levers measured (not adopted)
 

@@ -112,7 +112,7 @@ The ZK public data (`zk-pow/src/v2/api/proof.rs:76-82`) is `config 52 | hash_a |
 | regtest (`:485-494`) | 1 | (unset) | 1 | 1 | 1 |
 
 Testnet already runs V4 (FP8), so the int7 V3 PoW applies only to mainnet and to testnet2 below
-150283. The V4 code at the pinned commit lists `Device::{H100 = 0, B200 = 1}` as its supported devices (`zk-pow/src/v4/api/public_params.rs:148-156`); other discriminants are rejected with "unsupported Device discriminant" (`:212-220`). This repository does not implement V4, and whether its FP8 arithmetic can be reproduced exactly on the Tensix FPU has not been investigated.
+150283. The V4 code at the pinned commit lists `Device::{H100 = 0, B200 = 1}` as its supported devices (`zk-pow/src/v4/api/public_params.rs:148-156`); other discriminants are rejected with "unsupported Device discriminant" (`:212-220`). This repository does not implement V4; an arithmetic model of the Tensix FPU for the V4 matmul, and its check against hardware, are described in the README section "Pearl V4".
 
 ## 15. Degenerate operands (A = 0, B = 0, optional nonce)
 
@@ -187,9 +187,9 @@ The shape only changes overhead:
 
 ## 18. The FP8 (V4) fork on mainnet
 
-- At the pinned commit, `MainNetParams` sets no height for the FP8 (V4) fork (`node/chaincfg/params.go:390`: "The FP8 (V4) hardfork is not scheduled on mainnet: Fp8ForkHeight is unset."). The Pearl team has announced that it plans to activate it on mainnet. Check the current status yourself before mining: the `Fp8ForkHeight` of `MainNetParams` in the upstream repository, and the project's announcements.
+- At the pinned commit, `MainNetParams` sets no height for the FP8 (V4) fork (`node/chaincfg/params.go:390`: "The FP8 (V4) hardfork is not scheduled on mainnet: Fp8ForkHeight is unset."). The fork itself is specified (PIP-3, and the testnet and testnet2 heights of section 14). Check the current status yourself before mining: the `Fp8ForkHeight` of `MainNetParams` in the upstream repository.
 - This miner implements V3 only. It mines while mainnet requires certificate version 3; the pool client halts (no restart) on any job with another `cert_version`, so it never submits work of the wrong version.
-- V4 is not implemented here. Its feasibility on Tensix hardware is open: the V4 code lists its supported devices (section 14), and exact FP8 arithmetic on the Tensix FPU has not been investigated.
+- V4 is not implemented here, and there is no V4 miner kernel. The V4 code at the pinned commit lists its supported devices (section 14), and Tensix is not one of them; the README section "Pearl V4" describes the Tensix device model and what was checked.
 
 ## 19. Pool wire format (plain-proof pools, "object" dialect)
 

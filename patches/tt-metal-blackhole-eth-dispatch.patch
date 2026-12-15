@@ -5,8 +5,8 @@ Subject: [PATCH] Blackhole: make Ethernet dispatch open
 
 DispatchCoreType::ETH could not open a Blackhole chip. The ETH dispatch
 core descriptor lists logical ETH cores (0,0)..(0,13), but UMD numbers
-logical ETH cores over the enabled channels only, 12 on every Blackhole
-with Ethernet, so (0,12) failed to translate in L1BankingAllocator.
+logical ETH cores over the enabled channels only, at most 12 (the
+firmware's harvesting.c), so (0,12) failed to translate in L1BankingAllocator.
 Skip descriptor entries that are not logical ETH cores of the chip.
 
 With that fixed, cq_dispatch and cq_prefetch did not link for the idle

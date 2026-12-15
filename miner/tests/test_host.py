@@ -231,7 +231,7 @@ def test_mine_sh_checks_ramp_ms(tmp_path, ramp, arch, good):
                PEARL_POOL_CONFIG=str(tmp_path / "cfg.json"))
     (tmp_path / "tt_metal").mkdir()
     (tmp_path / "cfg.json").write_text('{"host": "pool.invalid", "port": 1, "worker": "w"}')
-    r = subprocess.run([os.path.join(root, "mine.sh"), "prl1plhatu8dj4x0p23ujlzjjczfkhjygn2cx2yg20e7zpsuw8yykzg5qg6z0xw", "--dry-run",
+    r = subprocess.run([os.path.join(root, "mine.sh"), "prl1pqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqen4g90", "--dry-run",
                         "--skip-selfcheck", "--ramp-ms", ramp], env=env, capture_output=True, text=True)
     if good:
         assert r.returncode == 0, r.stderr
