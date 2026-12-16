@@ -233,10 +233,11 @@ def stop_children():
     for p, q in CHILDREN:
         if p.is_alive():
             q.put(("stop",))
-    for p, _ in CHILDREN:
+    for p, q in CHILDREN:
         p.join(30)
         if p.is_alive():
             p.terminate()   # host-only processes; they hold no device
+            q.cancel_join_thread()   # an unread queue must not block the interpreter's exit
 
 
 def log_event(msg: str):

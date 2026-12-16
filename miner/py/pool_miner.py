@@ -395,8 +395,10 @@ def run_pool(dev, args, logdir):
         cp.join(30)
         if cp.is_alive():
             cp.terminate()   # host-only process with a backlog of checks; it holds no device
+            cq.cancel_join_thread()   # its unread queue must not block the interpreter's exit
     if vp.is_alive():
         vp.terminate()
+        vq.cancel_join_thread()
     return rc
 
 
