@@ -8,8 +8,8 @@
 #   offline CHIP ARGS  the offline driver (py/miner.py: selftest, golden, timing, synthetic mining) on one chip
 # Environment: TT_METAL_HOME (required), PEARL_ARCH (blackhole or wormhole; default: detected), PEARL_POOL_CONFIG
 # (default miner/config.local.json), PEARL_CHIPS (default: every chip on the host), PEARL_LOGDIR (default logs/pool),
-# PEARL_PY (default .venv/bin/python), PEARL_UNDERVOLT (Blackhole, experimental: profile or a set value in mV; default
-# off; see miner/undervolt and blackhole/README.md).
+# PEARL_PY (default .venv/bin/python). Blackhole: PEARL_UNDERVOLT (auto, profile, a set value in mV, or off; unset: asked
+# once at a terminal, see miner/py/startup.py and blackhole/README.md), PB_DISPATCH_ETH (auto by default, 1, 0).
 set -u
 . "$(dirname "$0")/env.sh"
 CFG=${PEARL_POOL_CONFIG:-$ROOT/miner/config.local.json}
@@ -39,6 +39,15 @@ start)
         [ -e "$L/$f" ] && { echo "$L/$f exists: $(tail -1 "$L/$f"); remove it after diagnosis"; exit 3; }
     done
     mkdir -p "$L"; rm -f "$L/SUPERVISOR_STOP"
+    SUP_REC=()
+    if [ "$ARCH" = blackhole ]; then
+        # the under-volting decision (asked once, at a terminal), then per chip what this start runs with (startup.py)
+        uvset=$("$PY" "$ROOT/miner/py/startup.py" consent) || exit 2
+        eval "export $uvset"
+        # shellcheck disable=SC2086
+        "$PY" "$ROOT/miner/py/startup.py" prepare --logdir "$L" --chips $CHIPS || exit $?
+        SUP_REC=(--start-record "$L/startup.json")
+    fi
     echo "$(date -u +%FT%TZ) start arch $ARCH rev $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) chips $CHIPS undervolt ${PEARL_UNDERVOLT:-off} args $*" >> "$L/events.log"
     # A running tmux server would start the session with its own environment: pass TT_*, PEARL_* and the documented
     # device switches (blackhole/README.md, wormhole/README.md) explicitly.
@@ -48,7 +57,7 @@ start)
     echo "device switches passed to the miners: ${pbs[*]:-none}"
     # shellcheck disable=SC2086
     tmux new-session -d -s "$SESSION" "${tenv[@]}" \
-        "$(printf '%q ' "$PY" "$ROOT/miner/py/supervisor.py" --config "$CFG" --root "$ROOT" --python "$PY" --logdir "$L") --chips $CHIPS ${PEARL_SUP_ARGS:-} -- $*; echo supervisor exited; sleep 3600"
+        "$(printf '%q ' "$PY" "$ROOT/miner/py/supervisor.py" --config "$CFG" --root "$ROOT" --python "$PY" --logdir "$L" "${SUP_REC[@]}") --chips $CHIPS ${PEARL_SUP_ARGS:-} -- $*; echo supervisor exited; sleep 3600"
     echo "started tmux session $SESSION (attach: tmux attach -t $SESSION; status: miner/pearl-miner status)"
     ;;
 status)
@@ -73,10 +82,18 @@ offline)
     CHIP=${1:?usage: pearl-miner offline CHIP ARGS...}; shift
     device_busy "$CHIP" || exit 99
     chip_env "$CHIP"
-    export TT_METAL_CACHE=${PEARL_JIT_CACHE:-$ROOT/.jitcache}/offline-chip$CHIP
     export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-4}
-    # SIGINT only on timeout: the driver exits with rc 124 on a device hang; reset the board pair before reopening.
-    timeout -s INT "${TMO:-900}" "$PY" "$ROOT/miner/py/miner.py" --lib "$LIB" "$@"
+    # Blackhole, dispatch auto: a refused Ethernet open (rc 7, the process has exited) is opened once more with Tensix
+    for attempt in 1 2; do
+        resolve_dispatch || exit 6
+        export TT_METAL_CACHE=${PEARL_JIT_CACHE:-$ROOT/.jitcache}/offline-chip$CHIP$(jit_suffix)
+        # SIGINT only on timeout: the driver exits with rc 124 on a device hang; reset the board pair before reopening.
+        timeout -s INT "${TMO:-900}" "$PY" "$ROOT/miner/py/miner.py" --lib "$LIB" "$@"
+        rc=$?
+        [ "$rc" = 7 ] && [ "${PEARL_DISPATCH_AUTO:-0}" = 1 ] && [ "$attempt" = 1 ] || exit "$rc"
+        echo "pearl-miner offline: tt-metal refused Ethernet dispatch; opening chip $CHIP again with Tensix dispatch (see patches/README.md)" >&2
+        export PB_DISPATCH_ETH=0 PEARL_DISPATCH_FALLBACK=1
+    done
     ;;
 *)
     sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'

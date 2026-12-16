@@ -18,7 +18,12 @@
 - `pearl-miner stop` creates SUPERVISOR_STOP: all miners drain and close, then the pool client stops, then this exits.
 - chipN/HOLD keeps chip N stopped (drained and closed) until the file is removed, e.g. for experiments on that chip.
 - --pool2-config runs a second pool client (own worker name, logdir L/pool2, socket) for the chips in --pool2-chips.
-- --undervolt profile|MV (PEARL_UNDERVOLT; Blackhole, experimental, default off): miner/undervolt lowers a chip's core
+- Blackhole, dispatch auto (PB_DISPATCH_ETH unset): a miner that tt-metal refused Ethernet dispatch (exit code 7) is
+  started again at once with Tensix dispatch, and so is every later start of the run; once, so it cannot loop.
+- --start-record (Blackhole, from pearl-miner start): the entry script's per-chip decisions (startup.py); after each
+  open the chip's summary block (workers, dispatch, GDDR, under-volting) is printed, kept in the status and the record.
+- --undervolt auto|profile|MV (PEARL_UNDERVOLT; Blackhole, experimental, decided by the entry script, which asks the user
+  once; auto is profile here, the entry script has verified the chips that needed it): miner/undervolt lowers a chip's core
   voltage right before its miner starts (the chip is closed and idle then) and restores the defaults when the miner has
   exited; never while it mines. A board reset returns a chip to defaults, so the next start applies it again.
   A thermal-trip count that rises on an under-volted chip (or its board leaving the bus) is decided by a re-test, not
@@ -58,6 +63,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from rlog import DailyLog, write_atomic  # noqa: E402
 import undervolt as uvlib  # noqa: E402
+import startup  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 TT_SMI = os.environ.get("PEARL_TT_SMI", "tt-smi")
@@ -65,6 +71,7 @@ SYSFS = os.environ.get("PEARL_SYSFS", "/sys/class/tenstorrent")
 SYS = SYSFS + "/tenstorrent!{}"
 ARCH = os.environ.get("PEARL_ARCH", "blackhole")
 EXIT_CONFIG = 6   # a miner's configuration error (pbcommon.EXIT_CONFIG): the chip is disabled, not restarted
+EXIT_DISPATCH_REFUSED = 7   # pbcommon.EXIT_DISPATCH_REFUSED: dispatch auto, Ethernet refused; restarted with Tensix
 UV_TOOL = os.environ.get("PEARL_UNDERVOLT_TOOL", os.path.join(ROOT, "miner", "undervolt"))
 UV_TEMP_SANE_MC = 150000   # hwmon temperatures above this are a board that left the bus, not a reading
 UV_HISTORY_S = 600         # temperature history kept per chip as evidence for an under-volt event
@@ -86,12 +93,13 @@ def check_uv_options(a) -> str:
 
 
 def undervolt_arg(v: str) -> str:
-    """--undervolt / PEARL_UNDERVOLT: off, profile, or a set value in mV inside the tool's default range."""
+    """--undervolt / PEARL_UNDERVOLT: off, auto, profile, or a set value in mV inside the tool's default range. For the
+    supervisor auto is profile: the entry script (startup.py) has verified the chips that needed it."""
     v = (v or "off").strip().lower()
-    if v in ("off", "0", "", "profile"):
-        return "off" if v != "profile" else v
+    if v in ("off", "0", "", "profile", "auto"):
+        return "off" if v in ("0", "") else v
     if not v.isdigit() or not uvlib.V_FLOOR <= int(v) <= uvlib.V_FW:
-        raise argparse.ArgumentTypeError(f"--undervolt / PEARL_UNDERVOLT must be off, profile or {uvlib.V_FLOOR}..{uvlib.V_FW} (mV), not {v!r}")
+        raise argparse.ArgumentTypeError(f"--undervolt / PEARL_UNDERVOLT must be off, auto, profile or {uvlib.V_FLOOR}..{uvlib.V_FW} (mV), not {v!r}")
     return v
 
 
@@ -171,6 +179,8 @@ class Chip:
         self.uv_foreign = ""         # another process seen holding this chip while it is under-volted
         self.uv_retest = None        # after a trip while under-volted: the watch at firmware defaults (done_s, need_s, ...)
         self.t_foreign = 0.0
+        self.dispatch_auto = False   # started with dispatch auto: a refused Ethernet open falls back
+        self.chosen = []             # the summary block of what this chip runs with, from its last open
 
 
 class Supervisor:
@@ -208,12 +218,77 @@ class Supervisor:
         self.hb_seen = {}             # chip -> heartbeat counter last seen on an under-volted chip, and when it was recorded
         self.verify_s = uvlib.RESET_VERIFY_S
         self.poll_s = 0.5             # how often the thermal check runs while a tool or reset command is awaited
+        self.dispatch_fallback = ""   # Blackhole, dispatch auto: why every later start uses Tensix dispatch
+        self.start_rec_path = getattr(a, "start_record", "") or ""
+        self.start_rec = self._load_start_record()
 
     # ---------- helpers
     def say(self, msg):
         line = f"{now_s()} {msg}"
         self.log.line(line)
         print(line, flush=True)
+
+    def _load_start_record(self) -> dict:
+        """The entry script's per-chip decisions (startup.py prepare), only when passed with --start-record."""
+        if not self.start_rec_path or ARCH != "blackhole":
+            return {}
+        try:
+            r = json.load(open(self.start_rec_path))
+        except (OSError, ValueError):
+            return {}
+        return r if isinstance(r, dict) and isinstance(r.get("chips"), dict) else {}
+
+    def start_choices(self):
+        """Before the first start: chips the entry script left at defaults, boards it found blocked or hung."""
+        for c, ch in self.chips.items():
+            r = self.start_rec.get("chips", {}).get(str(c)) or {}
+            if r.get("uv_off") and self.undervolt != "off":
+                ch.uv_off = r["uv_off"]
+            if r.get("blocked"):
+                self.blocked[ch.pair] = r["blocked"]
+                self.say(f"chip {c}: board {ch.pair},{ch.pair + 1} blocked at start: {r['blocked']}")
+            elif r.get("needs_reset") and ch.pair not in self.pair_recover:
+                self.say(f"chip {c}: {r['needs_reset']}")
+                self.pair_recover[ch.pair] = dict(state="STOP_PARTNER", t=time.time(), why=f"chip {c}: hang during the start-up verification")
+
+    def note_chosen(self, ch: Chip):
+        """After an open: the chip's summary block from its heartbeat (grid, dispatch, GDDR) and its under-volt state."""
+        try:
+            hb = json.load(open(os.path.join(self.chip_dir(ch.c), "heartbeat.json")))
+        except (OSError, ValueError):
+            return
+        lay = hb.get("layout") if hb.get("pid") == (ch.proc.pid if ch.proc else None) else None
+        if not lay:
+            return
+        r = self.start_rec.get("chips", {}).get(str(ch.c)) or {}
+        m = re.search(r"(\d+) x (\d+) = (\d+) workers", lay)
+        grid = f"{m.group(1)} Tensix columns x {m.group(2)} rows = {m.group(3)} workers" if m else lay.split(",")[0]
+        used = "Ethernet" if "Ethernet dispatch" in lay else "Tensix"
+        try:
+            why = startup.dispatch.explain(used, os.environ, self.dispatch_fallback)
+        except ValueError as e:
+            why = str(e)
+        g = hb.get("gddr") or {}
+        gl = (f"banks {g['banks']} of {g['of']} in use, " + (f"instances {g['parked']} parked" if g.get("state") == "parked" else
+              f"nothing parked ({g.get('why') or g.get('state')})")) if g.get("of") else "no GDDR report"
+        uvl = (f"{ch.uv['set_mv']} mV, mode {ch.uv['mode']} ({ch.uv.get('origin')})" if ch.uv and ch.uv.get("set_mv") else
+               f"at defaults: {ch.uv_off or ch.uv_skipped or r.get('undervolt', '').replace('at defaults: ', '') or 'under-volting off'}")
+        ident = startup.gddr.board_identity(ch.c, SYSFS) or (r.get("board", "unknown"), r.get("fw", "unknown"))
+        b = startup.block(ch.c, ident, grid, f"{used} ({why})", gl, uvl)
+        if b != ch.chosen:
+            ch.chosen = b
+            for line in b:
+                self.say(line)
+            self._save_start_record(ch)
+
+    def _save_start_record(self, ch: Chip):
+        if not self.start_rec_path:
+            return
+        self.start_rec.setdefault("chips", {}).setdefault(str(ch.c), {})["opened"] = dict(t=now_s(), block=ch.chosen)
+        try:
+            write_atomic(self.start_rec_path, self.start_rec)
+        except OSError:
+            pass
 
     def _load_resets(self):
         r = {}
@@ -327,7 +402,7 @@ class Supervisor:
                         f.write(f"{now_s()} {self.thermal}\n")
                     self.stop_all = True
 
-    # ---------- under-volting (Blackhole, opt-in)
+    # ---------- under-volting (Blackhole, after a yes to the start-up question)
     def uv_wanted(self, ch: Chip) -> bool:
         return self.undervolt != "off" and not ch.uv_off
 
@@ -403,6 +478,11 @@ class Supervisor:
         try:
             self.say(f"under-volting: board reset command checked ({uvlib.check_reset_tool()})")
         except uvlib.Refused as e:
+            if self.undervolt == "auto":   # the default never keeps a chip from mining at firmware defaults
+                self.say(f"under-volting off for every chip: {e}")
+                for ch in self.chips.values():
+                    ch.uv_off = ch.uv_off or f"refused for good: {str(e)[:200]}"
+                return
             self.say(f"under-volting refused: {e}")
             raise SystemExit(2)
         for ch in self.chips.values():
@@ -552,7 +632,7 @@ class Supervisor:
 
     def uv_apply(self, ch: Chip) -> bool:
         """Lower the chip's voltage before its miner starts. False: the chip must not start now."""
-        if self.undervolt == "profile":
+        if self.undervolt in ("profile", "auto"):
             args = ("apply", ch.c, "--profile")
         else:   # one value for all chips, plus what this chip's recorded trip events added
             try:
@@ -818,6 +898,9 @@ class Supervisor:
             cmd += split_args(self.a.pool2_miner_args)
         # the miner records what it runs under in its own logs
         env = dict(os.environ, PEARL_UNDERVOLT_APPLIED=f"{ch.uv['set_mv']} mV, mode {ch.uv['mode']}, host fmax {ch.uv['pin_mhz']} MHz" if ch.uv else "")
+        if ARCH == "blackhole" and self.dispatch_fallback:
+            env["PB_DISPATCH_ETH"], env["PEARL_DISPATCH_FALLBACK"] = "0", "1"
+        ch.dispatch_auto = ARCH == "blackhole" and env.get("PB_DISPATCH_ETH", "").strip().lower() in ("", "auto")
         ch.proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, start_new_session=True, env=env)
         ch.t_start = self.t_last_start = time.time()
         ch.state, ch.hang, ch.note = "RUNNING", False, ""
@@ -867,8 +950,20 @@ class Supervisor:
         if ch.uv_restore_due:        # refused: retried at the next start, never before 30 s
             ch.state = "IDLE"
             return
+        if rc == EXIT_DISPATCH_REFUSED and ARCH == "blackhole" and ch.dispatch_auto and ch.state != "STOPPING":   # the process has exited: a fresh open
+            if not self.dispatch_fallback:
+                self.dispatch_fallback = (f"auto: tt-metal refused Ethernet dispatch at this start; Ethernet dispatch ({startup.dispatch.ETH_GAIN}) "
+                                          "needs the tt-metal patch in patches/README.md")
+                self.say(f"DISPATCH: tt-metal refused Ethernet dispatch on chip {ch.c}; every chip of this run uses Tensix dispatch. "
+                         "Ethernet dispatch needs the tt-metal patch in patches/README.md")
+            ch.state, ch.t_next = "IDLE", time.time()
+            return
         if rc == 0 or rc == 3 or ch.state == "STOPPING":
             ch.state, ch.t_next = "IDLE", time.time() + 10
+            return
+        if rc == EXIT_DISPATCH_REFUSED and ARCH == "blackhole":   # refused without auto (cannot loop): as a configuration error
+            ch.state, ch.note = "DISABLED", "configuration error: tt-metal refused the dispatch type; " + self.config_error(ch.c)
+            self.say(f"chip {ch.c}: DISABLED, {ch.note}")
             return
         if rc == EXIT_CONFIG:
             ch.state, ch.note = "DISABLED", "configuration error: " + self.config_error(ch.c)
@@ -964,6 +1059,8 @@ class Supervisor:
                 if want_stop:
                     self.request_stop(ch, "stop all" if self.stop_all else ("pool HALT" if self.halted() else "HOLD file"))
                     continue
+                if ARCH == "blackhole":
+                    self.note_chosen(ch)
                 age = self.heartbeat_age(ch)
                 if time.time() - ch.t_start > 300 and (age is None or age > self.a.stall_s):
                     self.say(f"chip {ch.c}: heartbeat stalled ({age} s); sending SIGTERM (the miner exits without close, rc 124)")
@@ -989,9 +1086,10 @@ class Supervisor:
                   pool={P["name"]: P["proc"].pid if P["proc"] else None for P in self.pools},
                   chips={c: dict(state=ch.state, pid=ch.proc.pid if ch.proc else None, restarts=ch.restarts, last_rc=ch.last_rc, note=ch.note,
                                  held=self.held(c), pool=self.pool_of(c)["name"], uv=ch.uv, uv_off=ch.uv_off, uv_skipped=ch.uv_skipped,
-                                 uv_foreign=ch.uv_foreign, uv_retest=self.uv_retest_text(ch))
+                                 uv_foreign=ch.uv_foreign, uv_retest=self.uv_retest_text(ch), chosen=ch.chosen)
                          for c, ch in self.chips.items()},
-                  blocked={str(k): dict(chips=pair_devs(k), why=v) for k, v in self.blocked.items()}, pair_recover=self.pair_recover, resets={str(k): v for k, v in self.resets.items()}, undervolt=self.undervolt)
+                  blocked={str(k): dict(chips=pair_devs(k), why=v) for k, v in self.blocked.items()}, pair_recover=self.pair_recover, resets={str(k): v for k, v in self.resets.items()}, undervolt=self.undervolt,
+                  dispatch_fallback=self.dispatch_fallback, notices=self.start_rec.get("notices", []), tuning=self.start_rec.get("tuning"))
         write_atomic(os.path.join(self.L, "supervisor-status.json"), st)
 
     def run(self):
@@ -1002,6 +1100,7 @@ class Supervisor:
             signal.signal(sig, lambda *x: open(os.path.join(self.L, "SUPERVISOR_STOP"), "a").close())
         t_stat = 0.0
         if ARCH == "blackhole":
+            self.start_choices()
             self.uv_preflight()
             self.uv_startup()
         while True:
@@ -1051,7 +1150,8 @@ def main():
     ap.add_argument("--pool2-args", default="", help="extra pool_client.py arguments for the second client")
     ap.add_argument("--pool2-miner-args", default="", help="extra pool_miner.py arguments for the --pool2-chips")
     ap.add_argument("--undervolt", type=undervolt_arg, default=os.environ.get("PEARL_UNDERVOLT", "off"),
-                    help="Blackhole, experimental: profile (each chip's profile file) or a set value in mV; default off (PEARL_UNDERVOLT)")
+                    help="Blackhole, experimental: auto or profile (each chip's profile file) or a set value in mV; default off "
+                         "(PEARL_UNDERVOLT, decided by the entry script)")
     ap.add_argument("--undervolt-mode", choices=["pin", "force"], default=os.environ.get("PEARL_UNDERVOLT_MODE", "pin"),
                     help="the mode used with a set value in mV (a profile carries its own)")
     ap.add_argument("--watch-own-boards", action="store_true", default=os.environ.get("PEARL_WATCH_OWN_BOARDS") == "1",
@@ -1063,6 +1163,8 @@ def main():
                     help="minutes of mining at firmware defaults after such a trip before it is attributed to the voltage (default 15)")
     ap.add_argument("--uv-step-mv", type=int, default=os.environ.get("PEARL_UNDERVOLT_STEP_MV", "10"),
                     help="how much a voltage-attributed trip raises the chip's operating point for the next start (default 10)")
+    ap.add_argument("--start-record", default="", help="Blackhole: the entry script's start record (startup.py prepare): per-chip "
+                    "decisions are taken from it and the summary of each open is added to it")
     ap.add_argument("miner_args", nargs=argparse.REMAINDER, help="after --: extra pool_miner.py arguments")
     a = ap.parse_args()
     a.miner_args = [x for x in a.miner_args if x != "--"]

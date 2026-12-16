@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""undervolt: per-chip under-volting for Blackhole, experimental and off by default (see blackhole/README.md).
+"""undervolt: per-chip under-volting for Blackhole, experimental; the miner uses it only after a yes to its start-up question (see blackhole/README.md).
 
   miner/undervolt status CHIP      read-only: curve, voltages, clock, applied profile, trip counter
   miner/undervolt profile CHIP     search the chip's lowest clean set value and write its profile file

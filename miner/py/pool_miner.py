@@ -8,7 +8,9 @@ their hits are dropped by the pool client as stale (or sent under its --prev-* p
 a refresh at the same block height is followed only G s later. With --double-b the next B' is uploaded while the old
 passes drain. A share-target change on the same header only changes the device bound of the next passes.
 Exit codes: 0 stop file or --minutes reached, 3 the pool client halted, 5 the device refused a pass (counted as a
-failure), 6 a configuration error (the chip is disabled, see pbcommon.EXIT_CONFIG), 124 a device hang (reset the pair first).
+failure), 6 a configuration error (the chip is disabled, see pbcommon.EXIT_CONFIG), 7 Blackhole with dispatch auto:
+tt-metal refused Ethernet dispatch (the supervisor starts the chip again with Tensix dispatch), 124 a device hang
+(reset the pair first).
 """
 
 from __future__ import annotations
@@ -223,7 +225,8 @@ def run_pool(dev, args, logdir):
         wall = now - wall0
         write_atomic(hb_path, dict(t=now, pid=os.getpid(), chip=chip, state=state, ncores=dev.ncores, job=jidx, passes=tot["passes"], shares=tot["shares"],
                                    tiles_valid=tot["tiles_valid"], wall_s=wall, eff_tmacs=tot["tiles_valid"] * macs_tile / max(wall, 1e-9) / 1e12,
-                                   tmacs_10min=r10, stale_passes=tot["stale_passes"], setup_s=tot["setup_s"], paused_s=tot["paused_s"], tel=tel, tels=tels, gddr=dev.gddr.summary()))
+                                   tmacs_10min=r10, stale_passes=tot["stale_passes"], setup_s=tot["setup_s"], paused_s=tot["paused_s"], tel=tel, tels=tels, gddr=dev.gddr.summary(),
+                                   **({"layout": dev.layout} if pc.ARCH == "blackhole" else {})))
 
     def should_stop():
         return STOP.is_set() or time.time() >= t_end or (args.stop_file and os.path.exists(args.stop_file))
@@ -429,8 +432,8 @@ def main():
                     help="dispatch on Ethernet cores (sets PB_DISPATCH_ETH=1; on Wormhole that is already the default of the scripts)")
     ap.add_argument("--ramp-ms", default=None, help="Blackhole: staged start for this many ms (sets PB_RAMP_MS; experimental)")
     args = ap.parse_args()
-    if args.dispatch_eth:
-        os.environ["PB_DISPATCH_ETH"] = "1"
+    if args.dispatch_eth:   # asked for: a refusal is a configuration error
+        os.environ["PB_DISPATCH_ETH"], os.environ["PEARL_DISPATCH_AUTO"] = "1", "0"
     if args.ramp_ms is not None:
         os.environ["PB_RAMP_MS"] = args.ramp_ms   # checked by Device before the device is opened
     os.makedirs(args.logdir, exist_ok=True)

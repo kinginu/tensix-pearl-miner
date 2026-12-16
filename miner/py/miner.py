@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pbcommon as pc  # noqa: E402
 import workers  # noqa: E402
 import gddr  # noqa: E402
+import dispatch  # noqa: E402
 
 pg = pc.pg
 U32 = ctypes.c_uint32
@@ -69,7 +70,23 @@ class Device:
             config_exit(str(e))
         arr = np.array([cfg[k] for k in ("m", "P", "D", "PF", "G", "APT", "RPS", "KGT", "MAXHITS", "VSTRIDE", "NOREL", "LBH", "PACE")], np.uint32)
         info = np.zeros(8, np.uint32)
+        auto = pc.ARCH == "blackhole" and os.environ.get("PEARL_DISPATCH_AUTO") == "1" and os.environ.get("PB_DISPATCH_ETH") == "1"
         rc = L.pb_open(pc.ptr(arr), pc.KERNEL_DIR.encode(), pc.ptr(info))
+        if rc == -14 and auto:   # the recognised refusal, before the mesh existed: the next open starts in a fresh process
+            log_event(f"DISPATCH: tt-metal refused Ethernet dispatch (dispatch auto); this chip is opened again with Tensix dispatch. "
+                      f"Ethernet dispatch ({dispatch.ETH_GAIN}) needs the tt-metal patch in {dispatch.PATCH_DOC}")
+            stop_children()
+            sys.exit(pc.EXIT_DISPATCH_REFUSED)
+        if rc == -13 and gddr_plan.auto_banks:   # the default subset is too small for these buffers: stock placement, once
+            log_event(f"GDDR parking off for this run: the buffers do not fit {gddr_plan.banks} DRAM banks; stock placement on all banks")
+            os.environ.pop("PB_DRAM_BANKS", None)
+            gddr_plan = gddr.Plan(None, False, f"the buffers do not fit {gddr_plan.banks} banks")
+            rc = L.pb_open(pc.ptr(arr), pc.KERNEL_DIR.encode(), pc.ptr(info))
+        if rc == 0 and auto:
+            dispatch.record("eth")
+        # the refusal is kept for this build only once the Tensix open that followed it worked
+        if rc == 0 and os.environ.get("PEARL_DISPATCH_FALLBACK") == "1" and os.environ.get("PB_DISPATCH_ETH") == "0":
+            dispatch.record("tensix", "tt-metal refused Ethernet dispatch")
         if rc:   # pb_open closes the device itself on every error return
             config_exit(f"pb_open failed {rc}: {pc.PB_OPEN_ERRORS.get(rc, 'see the message above')}")
         self.ncores, self.nx, self.ny, self.n, self.mhz, self.dram_mb = int(info[0]), int(info[1]), int(info[2]), int(info[3]), info[4] / 1000, int(info[5])
@@ -572,8 +589,8 @@ def main():
                     help="dispatch on Ethernet cores (sets PB_DISPATCH_ETH=1; on Wormhole that is already the default of the scripts)")
     ap.add_argument("--ramp-ms", default=None, help="Blackhole: staged start for this many ms (sets PB_RAMP_MS; experimental)")
     args = ap.parse_args()
-    if args.dispatch_eth:
-        os.environ["PB_DISPATCH_ETH"] = "1"
+    if args.dispatch_eth:   # asked for: a refusal is a configuration error
+        os.environ["PB_DISPATCH_ETH"], os.environ["PEARL_DISPATCH_AUTO"] = "1", "0"
     if args.ramp_ms is not None:
         os.environ["PB_RAMP_MS"] = args.ramp_ms   # checked by Device before the device is opened
     os.makedirs(args.logdir, exist_ok=True)

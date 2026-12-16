@@ -99,6 +99,8 @@ def nominal_tmacs(ncores: int) -> float:
 # Exit code of the miners for a configuration error (core-count mismatch, invalid switch, buffers too large, dispatch
 # refused, ...): the supervisor disables the chip at once instead of restarting it
 EXIT_CONFIG = 6
+# Blackhole, dispatch auto (miner/py/dispatch.py): tt-metal refused Ethernet dispatch; the caller opens again with Tensix
+EXIT_DISPATCH_REFUSED = 7
 _RAMP_RE = re.compile(r"[0-9]+(\.[0-9]+)?")
 
 
@@ -120,11 +122,12 @@ PB_OPEN_ERRORS = {
     -5: "invalid kernel switch",
     -7: "PB_W6=1 needs an even panel count",
     -8: "the buffers do not fit in device DRAM (use fewer --panels)",
-    -9: "tt-metal refused to open the device (see the message above; Ethernet dispatch on Blackhole needs the tt-metal patch in patches/README.md)",
+    -9: "tt-metal refused to open the device (see the message above)",
     -10: "PB_GRID_NX / PB_GRID_NY must be positive integers",
     -11: "PB_PSPLIT panels do not add up to chips x panels",
     -12: "the circular buffers do not fit L1 (PB_W6 needs --g 4 on Wormhole)",
     -13: "the buffers do not fit the DRAM banks chosen by PB_DRAM_BANKS (use more banks or fewer --panels)",
+    -14: "tt-metal refused Ethernet dispatch (stock tt-metal cannot open Blackhole with it; the patch is in patches/README.md)",
 }
 
 

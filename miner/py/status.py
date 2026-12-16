@@ -103,6 +103,17 @@ for chip in CHIPS:   # GDDR bank subset and parking (miner/py/gddr.py), from the
         print(f"  chip {chip} GDDR" + (f" (last heartbeat {age(hb.get('t'))}, not current)" if stale else "")
               + f": banks {g['banks']} of {g['of']}, parked {g['parked']}, {g['state']}"
               + (f" ({g['why']})" if g.get("why") else "") + (f", re-parked {g['reparks']}x" if g.get("reparks") else ""))
+chosen = [(sv or {}).get("chips", {}).get(str(c), {}).get("chosen") for c in CHIPS]
+if any(chosen):   # Blackhole: what each chip runs with and why (startup.py, completed by the supervisor at each open)
+    print("chosen at start:")
+    for b in chosen:
+        for line in b or []:
+            print("  " + line)
+    if sv.get("dispatch_fallback"):
+        print(f"  dispatch: {sv['dispatch_fallback']}")
+    for n in sv.get("notices") or []:
+        print(f"  notice: {n}")
+    print(f"  further tuning: {sv.get('tuning') or 'docs/TUNING.md'}")
 addr = None
 if CFG and os.path.exists(CFG):
     addr = load(CFG).get("wallet")

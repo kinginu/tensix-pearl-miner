@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-chip under-volting of a Blackhole chip (experimental, off by default). Entry point: miner/undervolt.
+"""Per-chip under-volting of a Blackhole chip (experimental; the miner asks once before using it). Entry point: miner/undervolt.
 
 Under the 125 W cap a P300c chip can sit on the firmware's 700 mV floor; a lower core voltage lets the clock rise at
 the same power. The firmware's SET_VOLTAGE message has no range check and the regulator reported a maximum output
@@ -50,6 +50,8 @@ V_STEP = 5
 V_RESET = 760         # hwmon reading above this after a write: board reset
 V_CHOSEN_MIN = 675    # an operating point is never chosen below this
 MARGIN = 10           # operating point = lowest clean value + this
+MAX_TEMP_C = 85.0     # the supervisor's halt temperature on Blackhole (--max-temp-c)
+V_QUICK = 685         # --quick verifies this point: the default floor plus the 15 mV margin of the four-chip run
 IDLE_MHZ, IDLE_A = 810, 80.0
 # hwmon reading against the set value: +20.5 mV at no load, -0.199 mV per A (measured)
 RB_OFFSET, RB_SLOPE, RB_TOL = 20.5, -0.199, 12.0
@@ -81,7 +83,7 @@ RC_BOARD_GONE = 8      # the driver's telemetry or device file stopped answering
 RC_PERMANENT = 9       # a refusal that repeating the command cannot change
 RC_CONFIG_DIR = 10     # the configuration directory could not be written
 RC_IO = 11             # any other I/O error
-RC_INTERRUPTED = 130   # SIGINT or SIGTERM with no over-voltage marker on file
+RC_INTERRUPTED = 130   # SIGINT, SIGTERM or SIGHUP with no over-voltage marker on file
 HB_HZ = 10.0           # the firmware heartbeat counter advances about this often per second (measured)
 TT_SMI_TESTED = ("3.1.1",)   # versions whose "-r A,B" numbering (PCI indices) was verified
 LOCK_WAIT_S = 10.0
@@ -98,6 +100,10 @@ class Refused(Exception):
 
 class Permanent(Refused):
     """A refusal that stands until the reset tool, board, firmware, driver, calibration or option is changed."""
+
+
+class NotOnFloor(Permanent):
+    """The chip's firmware curve does not cross the floor: at defaults it does not sit on the floor."""
 
 
 class Unknown(Refused):
@@ -129,7 +135,7 @@ class ConfigError(OSError):
 
 
 class Interrupted(BaseException):
-    """SIGINT or SIGTERM arrived."""
+    """SIGINT, SIGTERM or SIGHUP arrived (SIGHUP: the terminal went away)."""
 
 
 class NoProfile(Exception):
@@ -212,6 +218,14 @@ class Driver:
             raise
         except (OSError, ValueError, IndexError) as e:
             raise BoardGone(f"chip {self.chip}: driver telemetry unreadable ({e!r})")
+
+    def temp_max_c(self):
+        """The driver's hwmon maximum for the ASIC temperature (C), or None."""
+        try:
+            h = glob.glob(os.path.join(self.sysfs, "device", "hwmon", "hwmon*", "temp1_max"))
+            return int(open(h[0]).read()) / 1000 if h else None
+        except (OSError, ValueError):
+            return None
 
     def holders(self) -> dict:
         """Other processes that have this chip's device file open (pid -> command), minus PEARL_ALLOWED_HOLDERS: names
@@ -619,9 +633,9 @@ def reset_reading_ok(cal, t: dict) -> bool:
 
 
 class held_signals:
-    """SIGINT and SIGTERM are dropped while the check after a write runs (the interrupt that led here is passed on
+    """SIGINT, SIGTERM and SIGHUP are dropped while the check after a write runs (the interrupt that led here is passed on
     afterwards). A handler swap, not a signal mask: Python runs handlers in the main thread whichever thread got it."""
-    SIGS = (signal.SIGINT, signal.SIGTERM)
+    SIGS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
     def __enter__(self):
         self.prev = {}
@@ -650,6 +664,13 @@ def default_offset(t: dict) -> float:
 def in_default_window(t: dict) -> bool:
     """The idle reading of any measured chip at firmware defaults; for a chip with neither record nor calibration."""
     return DEFAULT_WINDOW[0] <= t["vcore_mv"] <= DEFAULT_WINDOW[1]
+
+
+def quick_point(p) -> int:
+    """The point --quick verifies: V_QUICK, or a chip's own earlier operating point if that is higher (more conservative)."""
+    mv = (p or {}).get("chosen_mv")
+    ok = isinstance(mv, int) and not isinstance(mv, bool) and mv % V_STEP == 0 and V_CHOSEN_MIN <= mv < V_FW
+    return max(V_QUICK, mv) if ok else V_QUICK
 
 
 def choose_point(lowest_clean, margin: int = MARGIN):
@@ -1024,7 +1045,7 @@ class Undervolt:
         """The highest clock whose firmware voltage target is still the 700 mV floor (bisection on the curve message)."""
         lo, hi = 800, 1200
         if self.curve(lo) > V_FW or self.curve(hi) <= V_FW:
-            raise Permanent(f"chip {self.drv.chip}: the firmware curve does not cross {V_FW} mV between {lo} and {hi} MHz ({self.curve(lo)} mV at {lo} MHz). "
+            raise NotOnFloor(f"chip {self.drv.chip}: the firmware curve does not cross {V_FW} mV between {lo} and {hi} MHz ({self.curve(lo)} mV at {lo} MHz). "
                           f"A chip whose curve lies above {V_FW} mV at every clock does not sit on the firmware's floor; this tool does not under-volt it")
         while hi - lo > 1:
             mid = (lo + hi) // 2
@@ -1153,7 +1174,10 @@ class Undervolt:
             out["aiclk_msg"] = dict(mhz=a[1], mode={1: "uncontrolled", 2: "forced", 3: "automatic"}.get(a[2], str(a[2])))
             if not out["holders"]:
                 out["regulator_mv"] = dict(vcore=self._read(MSG_GET_VOLTAGE, VCORE_ADDR)[1], vcorem=self._read(MSG_GET_VOLTAGE, VCOREM_ADDR)[1])
-            out["floor_mhz"] = self.floor_mhz()
+            try:
+                out["floor_mhz"], out["on_floor"] = self.floor_mhz(), True
+            except NotOnFloor as e:   # read-only: the curve shows the chip does not sit on the floor
+                out["on_floor"], out["floor_note"] = False, str(e)
         except (Unhealthy, Refused) as e:
             out["messages"] = f"stopped: {e}"
         return out
@@ -1165,13 +1189,15 @@ class MinerRunner:
 
     def __init__(self, chip: int, root: str = ROOT):
         self.chip, self.root = chip, root
+        self.current = None    # the offline miner process last started (its own session: a hangup does not reach it)
 
     def _cmd(self, logdir, tmo, *args):
         os.makedirs(logdir, exist_ok=True)
         env = dict(os.environ, TMO=str(int(tmo)))
         out = open(os.path.join(logdir, "run.log"), "a")
-        return subprocess.Popen([os.path.join(self.root, "miner", "pearl-miner"), "offline", str(self.chip), "--logdir", logdir] + [str(a) for a in args],
-                                stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        self.current = subprocess.Popen([os.path.join(self.root, "miner", "pearl-miner"), "offline", str(self.chip), "--logdir", logdir] + [str(a) for a in args],
+                                        stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        return self.current
 
     def golden(self, logdir: str, m: int, panels: int, nonces: int) -> dict:
         """Golden mode: every hash tile against the reference model. Returns rc and the passes that were exact / wrong."""
@@ -1220,12 +1246,24 @@ class Profiler:
     frequent completeness checks. Stops at the first wrong tile, failed check, message problem, trip or hang."""
 
     def __init__(self, uv: Undervolt, runner, logdir: str, minutes: float = 5.0, check_every: int = 20, margin: int = MARGIN,
-                 mode: str = "pin", quick: bool = False, poll_s: float = 1.0, probe_s: float = 60.0, clock=time.time):
+                 mode: str = "pin", quick: bool = False, poll_s: float = 1.0, probe_s: float = 60.0, clock=time.time, quick_mv: int = V_QUICK,
+                 max_temp_c: float = MAX_TEMP_C):
         self.uv, self.runner, self.logdir, self.minutes, self.check_every = uv, runner, logdir, minutes, check_every
         self.margin, self.mode, self.quick, self.poll_s, self.probe_s, self.clock = margin, mode, quick, poll_s, probe_s, clock
+        if quick and (not isinstance(quick_mv, int) or quick_mv % V_STEP or not max(V_CHOSEN_MIN, uv.floor) <= quick_mv < V_FW):
+            raise Permanent(f"--quick-mv {quick_mv}: must be a multiple of {V_STEP} mV from {max(V_CHOSEN_MIN, uv.floor)} to {V_FW - V_STEP}")
+        self.quick_mv = quick_mv
+        self.max_temp_c, self._limit = max_temp_c, None
         self.hang = False
         self.board_gone = False
         self.mining = None     # (process, stop file) of the offline miner while one runs
+
+    def temp_limit_c(self) -> float:
+        """The supervisor's rule: its halt temperature, or the driver's hwmon maximum of the chip if that is lower."""
+        if self._limit is None:
+            hw = getattr(self.uv.drv, "temp_max_c", lambda: None)()
+            self._limit = min(self.max_temp_c, hw) if hw and hw > 0 else self.max_temp_c
+        return self._limit
 
     def say(self, msg):
         self.uv.log(f"{now_s()} {msg}")
@@ -1267,8 +1305,13 @@ class Profiler:
                 if t:
                     tel.write(f"{self.clock():.1f},{t['aiclk']},{t['power_w']:.1f},{t['cur_a']:.1f},{t['vcore_mv']},{t['temp_c']:.1f},{t['trips']}\n")
                     rows.append((time.time(), t))
+                    if t["vcore_mv"] > V_RESET:   # the supervisor's comparison, here while the search mines (driver hwmon only)
+                        open(stop, "a").close()
+                        self.uv.overvolt(f"readback {t['vcore_mv']} mV while the offline miner ran at {mv} mV set")
                     if t["trips"] != trips0:
                         problem = problem or f"thermal-trip count {trips0} -> {t['trips']}"
+                    if t["temp_c"] > self.temp_limit_c():
+                        problem = problem or f"temperature {t['temp_c']:.1f} C above the limit of {self.temp_limit_c():g} C"
                 # message-silence detector: one arithmetic query a minute, and none at all below 670 mV set
                 if not problem and mv >= V_MSG_MIN and self.clock() - t_probe >= self.probe_s:
                     t_probe = self.clock()
@@ -1304,9 +1347,18 @@ class Profiler:
         return r
 
     def interrupted(self):
-        """Ctrl-C or SIGTERM during the search: the offline miner is stopped by its stop file (never killed) and the
-        chip goes back to defaults."""
+        """Ctrl-C, SIGTERM or SIGHUP during the search: the offline miner is stopped by its stop file (never killed), a
+        golden-mode run is waited for (it ends by itself), and the chip goes back to defaults."""
         uv, drv = self.uv, self.uv.drv
+        cur = getattr(self.runner, "current", None)
+        if not self.mining and cur is not None and cur.poll() is None:
+            self.say(f"chip {drv.chip}: interrupted; waiting for the golden-mode run to end")
+            end = time.monotonic() + 660
+            while cur.poll() is None and time.monotonic() < end:
+                time.sleep(self.poll_s)
+            if cur.poll() is None:
+                self.say(f"chip {drv.chip}: the golden-mode run did not end; the chip keeps its setting. After it has ended: miner/undervolt restore {drv.chip}")
+                return
         if self.mining:
             proc, stop = self.mining
             self.say(f"chip {drv.chip}: interrupted; stopping the offline miner cleanly")
@@ -1343,7 +1395,7 @@ class Profiler:
         uv.health()
         curve = {f: uv.curve(f) for f in CURVE_MHZ}
         ident = dict(serial=drv.serial(), asic_id=drv.asic_id(), card_type=drv.card_type(), fw_version=drv.fw_version())
-        targets = [V_CHOSEN_MIN] if self.quick else list(range(V_FW, uv.floor - 1, -V_STEP))
+        targets = [self.quick_mv] if self.quick else list(range(V_FW, uv.floor - 1, -V_STEP))
         self.say(f"chip {drv.chip} profile start: mode {self.mode}, steps {targets}, {self.minutes} min of mining per step, curve {curve}, "
                  f"idle {t0['vcore_mv']} mV {t0['temp_c']:.1f} C, trips {t0['trips']}")
         steps, stuck = [], ""
@@ -1488,7 +1540,9 @@ def main(argv=None) -> int:
     p.add_argument("--minutes", type=float, default=5.0, help="offline mining per step (default 5)")
     p.add_argument("--check-every", type=int, default=20, help="completeness check every Nth nonce (default 20)")
     p.add_argument("--margin", type=int, default=MARGIN, help=f"operating point = lowest clean value + this (default {MARGIN} mV; never below {V_CHOSEN_MIN} mV)")
-    p.add_argument("--quick", action="store_true", help=f"only verify {V_CHOSEN_MIN} mV for --minutes and use it if clean")
+    p.add_argument("--quick", action="store_true", help=f"only verify one point (--quick-mv, default {V_QUICK}) for --minutes and use it if clean")
+    p.add_argument("--quick-mv", type=int, default=None, metavar="MV",
+                   help=f"the point --quick verifies (default {V_QUICK}, or the chip's earlier operating point if higher; at least {V_CHOSEN_MIN})")
     p.add_argument("--logdir", default=None, help="run logs (default logs/undervolt/chipN-TIME)")
     a = ap.parse_args(argv)
 
@@ -1499,7 +1553,7 @@ def main(argv=None) -> int:
     drv = Driver(a.chip)
     out, rc, err = None, 0, {}
     old = {}
-    for sig in (signal.SIGINT, signal.SIGTERM):   # an interrupt unwinds like an exception: the marker decides the exit code
+    for sig in held_signals.SIGS:   # an interrupt unwinds like an exception: the marker decides the exit code
         try:
             old[sig] = signal.signal(sig, _on_signal)
         except ValueError:
@@ -1540,11 +1594,11 @@ def main(argv=None) -> int:
         elif a.cmd == "profile":
             logdir = a.logdir or os.path.join(ROOT, "logs", "undervolt", f"chip{a.chip}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}")
             out = Profiler(uv, MinerRunner(a.chip), logdir, minutes=a.minutes, check_every=a.check_every, margin=a.margin, mode=a.mode,
-                           quick=a.quick).run()
+                           quick=a.quick, quick_mv=a.quick_mv if a.quick_mv is not None else quick_point(store.raw_profile())).run()
             rc = RC_HANG if out["hang"] else (RC_UNHEALTHY if out["stuck"] else (0 if out["chosen_mv"] else RC_NOT_CLEAN))
     except Permanent as e:
         log(f"refused, and repeating the command will not change it: {e}")
-        rc, err = RC_PERMANENT, dict(reason=str(e))
+        rc, err = RC_PERMANENT, dict(reason=str(e), kind=type(e).__name__)
     except Refused as e:
         log(f"refused: {e}")
         rc, err = RC_REFUSED, dict(reason=str(e), state="unknown" if isinstance(e, Unknown) else "")

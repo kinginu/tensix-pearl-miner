@@ -12,14 +12,23 @@
 #   --worker NAME       worker name shown by the pool (PEARL_WORKER; default: rig1)
 #   --chips "0 1"       chips to mine on (PEARL_CHIPS; default: every chip found). On Wormhole the numbers are boards:
 #                       one process drives both chips of an n300 board
-#   --dispatch-eth      Blackhole: tt-metal dispatch on Ethernet cores, so its Tensix dispatch column mines too
-#                       (PB_DISPATCH_ETH=1; needs the tt-metal patch in patches/README.md). Wormhole: the default
+#   --dispatch-eth      Blackhole: insist on tt-metal dispatch on Ethernet cores, so its Tensix dispatch column mines too
+#                       (PB_DISPATCH_ETH=1; needs the tt-metal patch in patches/README.md; a refusal stops the chip).
+#                       Default (PB_DISPATCH_ETH unset or auto): Ethernet dispatch first, Tensix dispatch if tt-metal
+#                       refuses it. Wormhole: always Ethernet dispatch
+#   --no-dispatch-eth   Blackhole: Tensix dispatch, nothing else tried (PB_DISPATCH_ETH=0)
 #   --ramp-ms MS        Blackhole: start the grid rows one after the other for MS milliseconds (PB_RAMP_MS; default
 #                       off). Experimental; no reduction of the start-up power rise was visible in telemetry
-#   --undervolt         Blackhole, experimental, off by default: run each chip at the lowered core voltage of its
-#                       profile (PEARL_UNDERVOLT=profile, or a set value in mV; profiles come from
-#                       `miner/undervolt profile CHIP`). Read "Under-volting" in blackhole/README.md first: the
-#                       firmware's voltage message is unchecked and a bad write could damage a chip
+#   Under-volting (Blackhole, experimental): the first start at a terminal explains it and asks once; the answer is
+#   kept in the configuration directory. Accepted: mode auto, each chip with its profile, a chip without one is
+#   verified at 685 mV once before it mines. Read "Under-volting" in blackhole/README.md: the firmware's voltage
+#   message is unchecked and a bad write could damage a chip.
+#   --undervolt         only chips with a profile (PEARL_UNDERVOLT=profile; or auto, or a set value in mV); needs the
+#                       answer yes on record, the question at a terminal, or --accept-undervolt-risk
+#   --accept-undervolt-risk   unattended: enable it without the question (PEARL_ACCEPT_UNDERVOLT_RISK=1; mode auto
+#                       unless --undervolt / PEARL_UNDERVOLT says otherwise)
+#   --no-undervolt      firmware defaults for this start, nothing recorded (PEARL_UNDERVOLT=off)
+#   --undervolt-ask     ask the question again (PEARL_UNDERVOLT_ASK=1)
 #   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)
 #   --dry-run           detect, write the config and print every command without building or opening a device
 #   --dram-banks N      Blackhole: place the miner's DRAM buffers on N banks (PB_DRAM_BANKS; default 2 where GDDR
@@ -55,6 +64,7 @@ WORKER=${PEARL_WORKER:-rig1}
 CHIPS=${PEARL_CHIPS:-}
 DRY=0
 SKIP_CHECK=0
+NO_ETH=0
 while [ $# -gt 0 ]; do
     case "$1" in
     --pool-host) HOST=${2:?}; shift 2 ;;
@@ -62,8 +72,12 @@ while [ $# -gt 0 ]; do
     --worker) WORKER=${2:?}; shift 2 ;;
     --chips) CHIPS=${2:?}; shift 2 ;;
     --dispatch-eth) export PB_DISPATCH_ETH=1; shift ;;
+    --no-dispatch-eth) export PB_DISPATCH_ETH=0; NO_ETH=1; shift ;;
     --ramp-ms) export PB_RAMP_MS=${2:?}; shift 2 ;;
     --undervolt) export PEARL_UNDERVOLT=profile; shift ;;
+    --no-undervolt) export PEARL_UNDERVOLT=off; shift ;;
+    --accept-undervolt-risk) export PEARL_ACCEPT_UNDERVOLT_RISK=1; shift ;;
+    --undervolt-ask) export PEARL_UNDERVOLT_ASK=1; shift ;;
     --skip-selfcheck) SKIP_CHECK=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --dram-banks) export PB_DRAM_BANKS=${2:?}; shift 2 ;;
@@ -110,12 +124,6 @@ if [ -n "${PB_RAMP_MS:-}" ]; then
     [[ "$PB_RAMP_MS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--ramp-ms / PB_RAMP_MS must be a non-negative number of milliseconds, not '$PB_RAMP_MS'"
     [ "$ARCH" = blackhole ] || die "--ramp-ms / PB_RAMP_MS is a Blackhole option; the $ARCH device library has no staged start"
 fi
-# --undervolt / PEARL_UNDERVOLT: off, profile, or a set value in mV (the range of miner/undervolt), Blackhole only
-UV=${PEARL_UNDERVOLT:-off}
-if [ "$UV" != off ]; then
-    [ "$ARCH" = blackhole ] || die "--undervolt / PEARL_UNDERVOLT is a Blackhole option"
-    [ "$UV" = profile ] || { [[ "$UV" =~ ^[0-9]+$ ]] && [ "$UV" -ge 670 ] && [ "$UV" -le 700 ]; } || die "PEARL_UNDERVOLT must be off, profile or a set value from 670 to 700 (mV), not '$UV'"
-fi
 FOUND=$(all_chips | paste -sd' ')
 CHIPS=${CHIPS:-$FOUND}
 [ -n "${CHIPS// /}" ] || die "no chips found"
@@ -123,8 +131,28 @@ cards=$(for d in $(devs); do card_type "$d"; done | sort | uniq -c | awk '{print
 UNIT=$([ "$ARCH" = wormhole ] && echo board || echo chip)
 say "tensix-pearl-miner $(cat "$ROOT/VERSION")"
 say "board: $ARCH ($cards), ${UNIT}s found: $FOUND; mining on: $CHIPS"
-[ "$ARCH" = blackhole ] && say "dispatch: $([ "${PB_DISPATCH_ETH:-0}" = 0 ] && echo "Tensix (default)" || echo Ethernet); staged start: $([ -n "${PB_RAMP_MS:-}" ] && echo "${PB_RAMP_MS} ms" || echo off)"
-[ "$UV" != off ] && say "under-volting: $UV (EXPERIMENTAL; unchecked firmware voltage message, see blackhole/README.md; chips without a profile run at defaults)"
+# Under-volting and dispatch are Blackhole choices; on Wormhole nothing is asked and nothing changes
+if [ "$ARCH" != blackhole ]; then
+    [ "${PEARL_UNDERVOLT:-off}" = off ] || die "--undervolt / PEARL_UNDERVOLT is a Blackhole option"
+    [ "$NO_ETH" = 0 ] || die "--no-dispatch-eth is a Blackhole option (Wormhole needs Ethernet dispatch)"
+else
+    python3 -I "$ROOT/miner/py/dispatch.py" expect >/dev/null || die "--dispatch-eth / PB_DISPATCH_ETH: auto, 1 or 0 (see above)"
+    # the question is asked here, at most once, before anything long runs (startup.py consent)
+    DRYFLAG=(); [ "$DRY" = 1 ] && DRYFLAG=(--dry-run)
+    uvset=$(python3 -I "$ROOT/miner/py/startup.py" consent "${DRYFLAG[@]}") || die "under-volting setting (see above)"
+    eval "export $uvset"
+fi
+UV=${PEARL_UNDERVOLT:-off}
+if [ "$ARCH" = blackhole ]; then
+    dres=$(python3 -I "$ROOT/miner/py/dispatch.py" resolve)   # in a subshell: each open resolves it again
+    dtxt=$(eval "$dres"; if [ "$PB_DISPATCH_ETH" = 1 ]; then printf Ethernet; else printf Tensix; fi; printf ' (%s)' "$PEARL_DISPATCH_WHY")
+    say "dispatch: $dtxt; staged start: $([ -n "${PB_RAMP_MS:-}" ] && echo "${PB_RAMP_MS} ms" || echo off)"
+    if [ "$UV" = off ]; then
+        say "under-volting: off ($PEARL_UNDERVOLT_WHY)"
+    else
+        say "under-volting: $UV (EXPERIMENTAL: unchecked firmware voltage message, see blackhole/README.md; $PEARL_UNDERVOLT_WHY)"
+    fi
+fi
 if [ "$DRY" = 1 ]; then
     for c in $CHIPS; do
         (chip_env "$c"; echo "[dry-run] $UNIT $c: TT_VISIBLE_DEVICES=$TT_VISIBLE_DEVICES TT_DEV=$TT_DEV${PEARL_MESH:+ PEARL_MESH=$PEARL_MESH}${PB_PSPLIT:+ PB_PSPLIT=$PB_PSPLIT}, board device /dev/tenstorrent/$(chip_devs "$c" | paste -sd,)")
@@ -197,17 +225,22 @@ fi
 
 # 7. Self-check on one chip: once per code revision and architecture (about 5 minutes).
 REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
-# the grid differs with the dispatch type, so each dispatch type gets its own self-check
-ETH_MARK=""; [ "$ARCH" = blackhole ] && [ "${PB_DISPATCH_ETH:-0}" != 0 ] && ETH_MARK=-eth
-MARK="$ROOT/logs/selfcheck-ok-$ARCH-$REV$ETH_MARK"
+# the grid differs with the dispatch type, so each dispatch type gets its own self-check. Blackhole with dispatch auto:
+# the type this tt-metal build gave before (miner/py/dispatch.py); unknown until an open has shown it
+mark() { echo "$ROOT/logs/selfcheck-ok-$ARCH-$REV$([ "$1" = eth ] && echo -eth)$([ "$1" = unknown ] && echo -auto)"; }
+DTYPE=tensix
+[ "$ARCH" = blackhole ] && DTYPE=$(python3 -I "$ROOT/miner/py/dispatch.py" expect)
+MARK=$(mark "$DTYPE")
 first=${CHIPS%% *}
 if [ "$SKIP_CHECK" = 1 ]; then
     say "self-check: skipped (--skip-selfcheck)"
 elif [ -e "$MARK" ]; then
-    say "self-check: passed earlier for revision $REV"
+    say "self-check: passed earlier for revision $REV$([ "$ARCH" = blackhole ] && echo " ($DTYPE dispatch)")"
 else
     say "self-check on $UNIT $first (about 5 minutes; nothing is sent to the pool)"
     run "$ROOT/miner/smoke_test.sh" "$first"
+    # the first open may have settled the dispatch type: the mark names the one the check ran with
+    [ "$ARCH" = blackhole ] && [ "$DRY" != 1 ] && MARK=$(mark "$(python3 -I "$ROOT/miner/py/dispatch.py" expect)")
     [ "$DRY" = 1 ] || { mkdir -p "$ROOT/logs"; date -u +%FT%TZ > "$MARK"; }
 fi
 
@@ -215,11 +248,14 @@ fi
 nb=$(( $(nproc) / 2 )); [ "$nb" -le 8 ] || nb=8; [ "$nb" -ge 2 ] || nb=2
 export PEARL_CHIPS=$CHIPS
 say "starting the miner on ${UNIT}s $CHIPS"
+if [ "$DRY" = 1 ] && [ "$ARCH" = blackhole ]; then   # what each chip would start with; nothing is verified or opened
+    python3 -I "$ROOT/miner/py/startup.py" prepare --dry-run --logdir "$PEARL_LOGDIR" --chips $CHIPS
+fi
 [ "$DRY" = 1 ] && echo "[dry-run] environment: PEARL_ARCH=$PEARL_ARCH PEARL_CHIPS='$PEARL_CHIPS' PEARL_POOL_CONFIG=$PEARL_POOL_CONFIG${PB_DISPATCH_ETH:+ PB_DISPATCH_ETH=$PB_DISPATCH_ETH}${PB_RAMP_MS:+ PB_RAMP_MS=$PB_RAMP_MS}${PEARL_UNDERVOLT:+ PEARL_UNDERVOLT=$PEARL_UNDERVOLT}"
 run "$MINER" start --check-every 2000 --b-threads "$nb"
 cat <<EOF
 
-The miner runs in the background (tmux session pearl-miner); it restarts chips itself and stops on overheating.
+The miner runs in the background (tmux session ${PEARL_TMUX_SESSION:-pearl-miner}); it restarts chips itself and stops on overheating.
   status:  ./mine.sh status        (first shares after a few minutes; the pool's site shows them under your address)
   stop:    ./mine.sh stop          (waits until every chip has closed cleanly; never kill the processes)
   logs:    $PEARL_LOGDIR

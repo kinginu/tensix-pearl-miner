@@ -201,10 +201,12 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
         S->mesh = distributed::MeshDevice::create_unit_mesh(dev_id, DEFAULT_L1_SMALL_SIZE, DEFAULT_TRACE_REGION_SIZE, 2, dcc);
     } catch (const std::exception& e) {
         fprintf(stderr, "pb_open: tt-metal refused to open the device with %s dispatch: %s\n", eth ? "Ethernet" : "Tensix", e.what());
-        if (eth)
+        // -14 only for the refusal stock tt-metal gives (its Ethernet-dispatch descriptor names cores the chip lacks)
+        const bool refused = eth && std::strstr(e.what(), "No core coordinate found") && std::strstr(e.what(), "ETH");
+        if (refused)
             fprintf(stderr, "pb_open: Ethernet dispatch on Blackhole needs a patched tt-metal (stock tt-metal cannot open it); "
                             "see patches/README.md of this repository, or run without PB_DISPATCH_ETH / --dispatch-eth\n");
-        return -9;
+        return refused ? -14 : -9;
     }
     auto& mesh = S->mesh;
     auto fail = [&](int rc) { mesh->close(); mesh.reset(); return rc; };   // close what was opened before an error return

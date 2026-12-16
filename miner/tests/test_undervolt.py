@@ -607,12 +607,18 @@ def test_profile_notes_when_pin_mode_can_gain_rate(tmp_path):
     assert p["rate_note"] == "" and p["chosen_mv"] == 680
 
 
-def test_profile_quick_verifies_675_only(tmp_path):
+def test_profile_quick_verifies_685_only(tmp_path):
     drv, u, runner, p = run_profile(tmp_path, quick=True, minutes=20)
-    assert [s["set_mv"] for s in p["steps"]] == [675] and p["chosen_mv"] == 675 and p["quick"] and p["margin_mv"] == 0
-    assert [r for r in runner.ran if r[0] == "mine"] == [("mine", 675, 20)]
-    drv, u, runner, p = run_profile(tmp_path / "b", quick=True, fail_at=675, kind="check")
+    assert [s["set_mv"] for s in p["steps"]] == [685] and p["chosen_mv"] == 685 and p["quick"] and p["margin_mv"] == 0
+    assert [r for r in runner.ran if r[0] == "mine"] == [("mine", 685, 20)]
+    assert [w[2] for w in drv.writes()] == [700, 695, 690, 685, 690, 695, 700]   # steps down without mining, then back
+    drv, u, runner, p = run_profile(tmp_path / "b", quick=True, fail_at=685, kind="check")
     assert p["chosen_mv"] is None
+    drv, u, runner, p = run_profile(tmp_path / "c", quick=True, quick_mv=675)
+    assert [s["set_mv"] for s in p["steps"]] == [675] and p["chosen_mv"] == 675
+    for bad in (670, 672, 700):   # below the lowest operating point, not a step, or no point at all
+        with pytest.raises(uv.Permanent):
+            run_profile(tmp_path / f"d{bad}", quick=True, quick_mv=bad)
 
 
 def test_profile_sends_no_message_while_mining_below_670(tmp_path):
@@ -686,14 +692,16 @@ def test_cli_refuses_an_untested_board_before_any_message(tmp_path):
     assert r.returncode == uv.RC_PERMANENT and "Blackhole only" in r.stderr
 
 
-@pytest.mark.parametrize("args,env,good,word", [(["--undervolt"], {}, True, "under-volting: profile"), ([], {"PEARL_UNDERVOLT": "675"}, True, "under-volting: 675"),
+@pytest.mark.parametrize("args,env,good,word", [(["--undervolt", "--accept-undervolt-risk"], {}, True, "under-volting: profile"),
+                                                ([], {"PEARL_UNDERVOLT": "675", "PEARL_ACCEPT_UNDERVOLT_RISK": "1"}, True, "under-volting: 675"),
                                                 ([], {}, True, None), ([], {"PEARL_UNDERVOLT": "660"}, False, "PEARL_UNDERVOLT"),
                                                 ([], {"PEARL_UNDERVOLT": "705"}, False, "PEARL_UNDERVOLT"), ([], {"PEARL_UNDERVOLT": "on"}, False, "PEARL_UNDERVOLT")])
 def test_mine_sh_undervolt_option(tmp_path, args, env, good, word):
     e = dict(os.environ, PEARL_ARCH="blackhole", PEARL_SYSFS=fake_sysfs(tmp_path / "sys"), TT_METAL_HOME=str(tmp_path), PEARL_LOGDIR=str(tmp_path / "logs"),
-             PEARL_POOL_CONFIG=str(tmp_path / "cfg.json"), **env)
-    if "PEARL_UNDERVOLT" not in env:
-        e.pop("PEARL_UNDERVOLT", None)
+             PEARL_POOL_CONFIG=str(tmp_path / "cfg.json"), PEARL_CONFIG_DIR=str(tmp_path / "uvcfg"), **env)
+    for v in ("PEARL_UNDERVOLT", "PEARL_ACCEPT_UNDERVOLT_RISK"):
+        if v not in env:
+            e.pop(v, None)
     (tmp_path / "tt_metal").mkdir()
     (tmp_path / "cfg.json").write_text('{"host": "pool.invalid", "port": 1, "worker": "w"}')
     r = subprocess.run([os.path.join(ROOT, "mine.sh"), "prl1pqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqen4g90", "--dry-run", "--skip-selfcheck"] + args,
@@ -702,8 +710,9 @@ def test_mine_sh_undervolt_option(tmp_path, args, env, good, word):
         assert r.returncode == 2 and word in r.stderr
     elif word:
         assert r.returncode == 0 and word in r.stdout and "EXPERIMENTAL" in r.stdout and "PEARL_UNDERVOLT=" in r.stdout
-    else:
-        assert r.returncode == 0 and "under-volt" not in r.stdout and "PEARL_UNDERVOLT" not in r.stdout   # off by default
+    else:   # the default: asked once at a terminal; a dry run neither asks nor records
+        assert r.returncode == 0 and "== under-volting: off (dry run: the first start at a terminal asks once)" in r.stdout
+        assert "EXPERIMENTAL" not in r.stdout and not (tmp_path / "uvcfg").exists()
 
 
 def test_mine_sh_undervolt_is_blackhole_only(tmp_path):
@@ -2098,7 +2107,7 @@ class SignalDriver(FakeDriver):
         return r
 
 
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 def test_cli_signal_during_the_reaction_leaves_the_marker(tmp_path, monkeypatch, capsys, sig):
     monkeypatch.setenv("PEARL_CONFIG_DIR", str(tmp_path / "cfg"))
     monkeypatch.setattr(uv, "Driver", SignalDriver)
@@ -3179,7 +3188,7 @@ def test_supervisor_reset_verification_needs_the_default_reading_and_blocks_mean
     assert "not confirmed" in x.s.blocked[0] and x.s.chips[1].uv
 
 
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 @pytest.mark.parametrize("where,args", [("write", ["apply", "1", "--set", "695"]), ("force", ["apply", "1", "--set", "695", "--mode", "force"]),
                                         ("restore", ["restore", "1"])])
 def test_cli_signal_between_a_write_and_its_sample_still_gets_the_check(tmp_path, monkeypatch, capsys, sig, where, args):
@@ -3210,6 +3219,74 @@ def test_signals_held_during_the_check_are_dropped_not_lost_for_good():
             time.sleep(1)
     finally:
         signal.signal(signal.SIGINT, old)
+
+
+def test_a_hangup_is_held_like_an_interrupt_during_the_check():
+    assert signal.SIGHUP in uv.held_signals.SIGS
+    old = signal.signal(signal.SIGHUP, uv._on_signal)
+    try:
+        with uv.held_signals():
+            os.kill(os.getpid(), signal.SIGHUP)       # the terminal closes while the check after a write runs
+            time.sleep(0.05)
+        with pytest.raises(uv.Interrupted):
+            os.kill(os.getpid(), signal.SIGHUP)
+            time.sleep(1)
+    finally:
+        signal.signal(signal.SIGHUP, old)
+
+
+def test_search_compares_the_reading_with_760_while_it_mines(tmp_path):
+    def high(d):
+        if d.held and not d.resets:
+            d.vreg = 790                               # a reading above 760 mV while the offline miner runs
+    drv = FakeDriver()
+    drv.tel_hook = high
+    reset = drv.reset_board
+
+    def reset_board():                                 # the reset ends the miner's load too
+        drv.held, drv.cur, drv.aiclk = {}, 16.0, 800
+        return reset()
+    drv.reset_board = reset_board
+    clock = iter(range(0, 10 ** 9, 30))
+    with pytest.raises(uv.Overvolt):
+        uv.Profiler(fresh(drv, tmp_path), FakeRunner(drv), str(tmp_path / "log"), quick=True, clock=lambda: next(clock)).run()
+    assert drv.resets == 1 and os.path.exists(tmp_path / "log" / "v685" / "mine" / "STOP")
+
+
+def test_search_stops_at_the_supervisors_temperature_limit(tmp_path):
+    def hot(d):
+        if d.held:
+            d.temp = 84.0
+    drv = FakeDriver()
+    drv.tel_hook = hot
+    drv.temp_max_c = lambda: 82.0                        # the driver's maximum is lower than 85 C: it counts
+    clock = iter(range(0, 10 ** 9, 30))
+    runner = FakeRunner(drv)
+    p = uv.Profiler(fresh(drv, tmp_path), runner, str(tmp_path / "log"), quick=True, clock=lambda: next(clock)).run()
+    assert p["chosen_mv"] is None and "above the limit of 82 C" in p["steps"][0]["why"] and runner.stopped_early
+    assert drv.vreg == 700 and drv.pin is None
+
+
+def test_interrupt_during_golden_mode_waits_for_it_then_restores(tmp_path):
+    drv = FakeDriver()
+    u = fresh(drv, tmp_path)
+    u.apply(690, "pin")
+
+    class Golden:
+        n = 0
+
+        def poll(self):
+            self.n += 1
+            if self.n > 3:
+                drv.held = {}
+                return 0
+            drv.held = {98: "miner.py golden"}
+            return None
+    runner = FakeRunner(drv)
+    runner.current = Golden()
+    pr = uv.Profiler(u, runner, str(tmp_path / "log"), poll_s=0.01)
+    pr.interrupted()
+    assert runner.current.n > 3 and drv.vreg == 700 and drv.pin is None and u.store.state() is None
 
 
 def test_reset_window_is_the_chips_own(tmp_path):

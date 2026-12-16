@@ -129,6 +129,21 @@ EOF
     fi
 }
 
+# resolve_dispatch: Blackhole only. Exports PB_DISPATCH_ETH (1 or 0) for the next open, PEARL_DISPATCH_AUTO (1: a
+# refusal of Ethernet dispatch falls back to Tensix) and PEARL_DISPATCH_WHY (miner/py/dispatch.py). Wormhole: nothing.
+resolve_dispatch() {
+    local r
+    [ "$ARCH" = blackhole ] || return 0
+    r=$("$PY" "$ROOT/miner/py/dispatch.py" resolve) || return 2
+    eval "export $r"
+}
+
+# jit_suffix: the JIT cache directory is kept apart per dispatch type on Blackhole (Wormhole: always Ethernet, no suffix).
+jit_suffix() {
+    [ "$ARCH" = blackhole ] && [ "${PB_DISPATCH_ETH:-0}" = 1 ] && echo -eth
+    return 0
+}
+
 # device_busy CHIP...: exits non-zero (99) if a process other than an allowed holder has the board of one of these
 # chips open. PEARL_ALLOWED_HOLDERS: comma-separated command-line substrings to ignore.
 device_busy() {
