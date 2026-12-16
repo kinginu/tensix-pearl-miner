@@ -19,8 +19,10 @@
 | `py/pool_miner.py` | one chip on the pool |
 | `py/share_worker.py` | per-chip share check (official PlainProof + verifier + reference hash) before submission |
 | `py/bshare.py` | B' generated once per pool header into `/dev/shm`, shared by the chips |
-| `py/supervisor.py` | restarts, hang recovery (board reset), thermal stop, optional under-volting around each miner run |
-| `undervolt`, `py/undervolt.py` | Blackhole, experimental, off by default: per-chip core voltage below the firmware floor (`status`, `profile`, `apply`, `restore`, `calibrate`; exit codes in its `--help` header and in the Blackhole README); read "Under-volting" in [blackhole/README.md](../blackhole/README.md) before using it |
+| `py/supervisor.py` | restarts, hang recovery (board reset), thermal stop, under-volting around each miner run, the dispatch fallback, the per-chip summary after each open |
+| `py/startup.py` | Blackhole, run by `mine.sh` and `pearl-miner start` only: the one-time under-volting question, the per-chip choices of a start (a quick under-volting verification where needed), the summary block, missing-patch notices; writes `LOGDIR/startup.json` |
+| `py/dispatch.py` | Blackhole dispatch type: `auto` (default) tries Ethernet dispatch and falls back to Tensix when tt-metal refuses it, remembered per tt-metal build in `logs/dispatch-auto.json` |
+| `undervolt`, `py/undervolt.py` | Blackhole, experimental, asked once at the first start: per-chip core voltage below the firmware floor (`status`, `profile`, `apply`, `restore`, `calibrate`; exit codes in its `--help` header and in the Blackhole README); read "Under-volting" in [blackhole/README.md](../blackhole/README.md) before using it |
 | `py/status.py`, `py/stage_summary.py`, `py/summarize.py` | status screen and log summaries |
 | `bench/` | Blackhole multi-chip offline benchmark (`run_box.sh`) with telemetry, host monitor and thermal watchdog; kernel-version comparison on one chip (`kernel_ab.sh`); `bench/py/` summaries and the power model |
 | `tests/` | host-side tests that need no device |
@@ -63,6 +65,12 @@ Environment (all optional except `TT_METAL_HOME`):
 | `PEARL_TT_SMI` | `tt-smi` | tt-smi used for board resets after a hang |
 | `PEARL_PSPLIT` | equal | Wormhole: panels per chip of each board's mesh, `"BOARD=L,R ..."`, e.g. `"0=30,34"`; L + R must equal 2 x `--panels` (64 by default). an uneven split gave 54.50 instead of 52.88 TH/s on one board with the release kernel; the best split differs per board. Use even shares: an odd share turns PB_W6 off (a warning says so) |
 | `PEARL_JIT_CACHE` | `.jitcache` | per-chip JIT cache root |
+| `PEARL_UNDERVOLT` | unset: asked once | Blackhole: `auto` (each chip's profile; a chip without one is verified at 685 mV once), `profile` (profiles only), a set value 670-700, or `off`. Unset: the decision on record, else the question at a terminal, else off |
+| `PEARL_ACCEPT_UNDERVOLT_RISK` | unset | Blackhole: `1` enables under-volting without the question (mode `auto` unless `PEARL_UNDERVOLT` says otherwise), for unattended machines; nothing is recorded |
+| `PEARL_UNDERVOLT_ASK` | unset | Blackhole: `1` asks the question again |
+| `PB_DISPATCH_ETH` | `auto` | Blackhole: `auto`, `1` (insist on Ethernet dispatch) or `0` (Tensix dispatch); Wormhole: `1`, set by `env.sh` |
+
+An unattended machine (no terminal, for example started from a service or a script) gets no question: with nothing set it mines at the firmware's defaults and says so in one line. `PEARL_UNDERVOLT=profile` or a set value without the acknowledgement or a recorded yes also mines at the defaults, with that reason in the summary.
 
 Pool configuration fields: `host`, `port`, `tls`, `wallet` (your payout address), `worker`, `agent`, `proof_field` (`plain_proof`), `jsonrpc` (`true` for pools that require `"jsonrpc":"2.0"`). The client speaks the plain-proof Stratum dialect of HeroMiners ([PROTOCOL.md](../docs/PROTOCOL.md) section 19).
 
@@ -100,9 +108,9 @@ Multi-chip offline benchmark on Blackhole (four loaded chips draw over 1 kW at t
 
 Power-test knobs (any non-default value gives wrong hashes; never use them for mining): `PB_FIDELITY`, `PB_KREP`. `PB_GRID_NX`, `PB_GRID_NY` (a smaller grid: the first columns and rows) kept the hashes exact on every Blackhole grid tested (not re-tested on Wormhole); the host side takes the core count from the opened device.
 
-Grid and start options (Blackhole, [blackhole/README.md](../blackhole/README.md)): `--dispatch-eth` (`PB_DISPATCH_ETH=1`) asks tt-metal for Ethernet dispatch (on Blackhole it needs the tt-metal patch in [patches/README.md](../patches/README.md), with which a P300c chip runs 120 workers; on Wormhole it is the scripts' default), `--ramp-ms MS` (`PB_RAMP_MS`, experimental, Blackhole only) staggers the start of the grid rows for MS milliseconds. Both are accepted by `miner.py`, `pool_miner.py` and `./mine.sh`. `pearl-miner start` passes the documented device switches (the list in `miner/pearl-miner`) to the miners and prints them.
+Grid and start options (Blackhole, [blackhole/README.md](../blackhole/README.md)): the dispatch type is `auto` by default (`PB_DISPATCH_ETH` unset or `auto`): `run_chip.sh` and `pearl-miner offline` ask tt-metal for Ethernet dispatch, and if tt-metal refuses it (stock tt-metal does; the patch is in [patches/README.md](../patches/README.md), with which a P300c chip runs 120 workers) the miner exits with code 7 and the chip is opened again in a new process with Tensix dispatch, once; `--dispatch-eth` (`PB_DISPATCH_ETH=1`) insists on Ethernet dispatch (a refusal is a configuration error), `--no-dispatch-eth` (`PB_DISPATCH_ETH=0`) uses Tensix dispatch. On Wormhole Ethernet dispatch is the scripts' default, as before. The JIT cache directory of a Blackhole chip has the suffix `-eth` when it is opened with Ethernet dispatch. `--ramp-ms MS` (`PB_RAMP_MS`, experimental, Blackhole only) staggers the start of the grid rows for MS milliseconds. Both are accepted by `miner.py`, `pool_miner.py` and `./mine.sh`. `pearl-miner start` passes the documented device switches (the list in `miner/pearl-miner`) to the miners and prints them.
 
-Miner exit codes: 0 normal end, 3 pool client halted, 5 the device refused a pass, 6 configuration error (the supervisor disables the chip and shows the message), 124 device hang (reset the board before the next open). Without `--nominal-tmacs`, the offline share bound uses `--nominal-tmacs-core` (or 1.249 T MAC/s per core on Blackhole) times the device's core count.
+Miner exit codes: 0 normal end, 3 pool client halted, 5 the device refused a pass, 6 configuration error (the supervisor disables the chip and shows the message), 7 Blackhole with dispatch `auto`: tt-metal refused Ethernet dispatch (the supervisor starts the chip again with Tensix dispatch and uses Tensix for every chip for the rest of the run), 124 device hang (reset the board before the next open). Without `--nominal-tmacs`, the offline share bound uses `--nominal-tmacs-core` (or 1.249 T MAC/s per core on Blackhole) times the device's core count.
 
 ## Tests without a device
 

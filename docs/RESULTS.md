@@ -198,3 +198,28 @@ Wormhole: the 8 chips of four n300 boards (firmware bundle 19.16.0.0, 85 W per A
 
 Every share of these runs passed the official verifier (2,724 / 2,724), every completeness check was equal (178 / 178), every control was rejected. Before an all-board reset one board of the host computed wrong hashes with the release kernel too; after the reset all 8 chips were exact and that board's two chips were measured again (`results/kernel-versions/wormhole.txt`, part C). Same-chip runs of each change: `results/kernel-versions/wormhole-port-ab.txt`.
 
+
+## 9. Release 0.3.0
+
+Blackhole only; Wormhole has no new measurement in 0.3.0. One QuietBox (2 x P300c, chips 0-3), firmware bundle 19.15.0.0, tt-metal with the three patches of [patches/README.md](../patches/README.md), Ethernet dispatch, 120 workers, kernel 0.2.0.
+
+Whole machine on a pool, one hour, 10-minute windows 2-6, against the same tree with GDDR parking and under-volting off for 10 minutes right after (not paired; [results/gddr/blackhole.txt](../results/gddr/blackhole.txt) section 7):
+
+| quantity | both features on | both off | change |
+|---|---:|---:|---:|
+| rate, sum of the 4 chips' 10-minute rates, TH/s | **397.4** | 385.0 | +3.2 % |
+| board input, W (firmware telemetry, both boards) | **885.7** | 1,048.2 | -162.5 W (-15.5 %) |
+| rate per board W, TH/s per W | 0.449 | 0.367 | +22 % |
+
+GDDR parking on all four chips (banks 0-1, instances 2-7 parked, no re-park in the hour); chips 1 and 2 at 685 mV set, mode force, from their profiles; chip 0 at defaults (firmware curve above the floor), chip 3 at defaults (profile disabled by the over-voltage exercise). Per chip with both on: 95.9 / 105.9 / 100.4 / 95.2 TH/s; temperatures up to 71.2 C (77.5 C with both off). 154 of 154 shares accepted, 33 of 33 completeness checks equal, no supervisor event.
+
+Per chip, each chip measured alone (paired 8-minute runs, both orders, first 2 minutes discarded; [results/undervolt/blackhole.txt](../results/undervolt/blackhole.txt) section 9), the 3 chips whose firmware curve sits on the 700 mV floor:
+
+| quantity (mean over 3 chips) | firmware voltage | 685 mV, mode force | paired change per chip |
+|---|---:|---:|---:|
+| effective rate, TH/s | 102.6 | **108.5** | **+5.7 %** (range +5.6 to +5.8 %) |
+| aiclk, MHz | 852 | 900 | |
+| VCORE, W | 124.3 | 124.3 | |
+| energy per MAC, core rail | 1.21 pJ | 1.15 pJ | -5.4 % |
+
+The fourth chip's curve lies above the floor (710 mV at 800 MHz); it is not under-volted and not in these means. GDDR parking alone, one chip, paired: 40.3 W less board input, +0.7 % rate ([results/gddr/blackhole.txt](../results/gddr/blackhole.txt) section 4). Kernel 0.2.0 with the three patches, the 4 chips alone: 103.9 TH/s (section 8). The default path of 0.3.0 (dispatch fallback, the start-up question, the quick verification at 685 mV) on two chips: [results/defaults/blackhole.txt](../results/defaults/blackhole.txt).

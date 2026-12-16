@@ -1,0 +1,71 @@
+Blackhole: the default path of release 0.3.0 on hardware (2026-12-16, UTC)
+
+Chips 2 and 3 (one P300c board), firmware bundle 19.15.0.0, driver 2.11.0, tt-smi 3.1.1; chips 0 and 1 (the other
+board) kept mining throughout. Chips 2 and 3 were stopped through their HOLD files at 07:29:59: both miners woke
+their GDDR instances and closed (rc 0) by 07:30:10, the under-volted chip was restored (readback 715 mV), and
+afterwards only a read-only power monitor held the two device files; idle readback 715 mV on both. The release tree
+ran with its own log and configuration directories and a local stand-in pool; every command went through ./mine.sh
+as a user runs it.
+
+1. Stock tt-metal: Ethernet dispatch refused, Tensix dispatch used
+
+Tree: upstream tt-metal main of 2026-12-14 (b78067bf) plus one local change outside the files the miner uses; no
+patch of patches/README.md. `./mine.sh ADDRESS --chips "2 3" --no-undervolt`, PB_DISPATCH_ETH unset (auto).
+
+07:31:05  self-check, golden mode on chip 2: tt-metal refused Ethernet dispatch (`No core coordinate found at
+          location: (0, 12, ETH, LOGICAL)`); the miner exited with code 7 and wrote the outcome for this build;
+          `pearl-miner offline` printed one line and opened the chip again with Tensix dispatch
+07:31:18  open with Tensix dispatch: 11 x 10 = 110 workers; GDDR banks 0-1 of 8, instances 2-7 parked (east IO
+          10.0 W awake, 2.0 W parked); golden mode 3 of 3 nonces exact
+07:31:43  third step of the self-check, a new process: Tensix dispatch at once from the recorded outcome, no second
+          try; 2 minutes of offline mining: 43 of 43 shares verified, 5 controls rejected, 20 of 20 completeness
+          checks equal, 93.4 T MAC/s
+07:33:49  supervisor started for chips 2 and 3: no Ethernet try (0 DISPATCH lines in the supervisor and miner
+          logs); both chips opened with 110 workers, Tensix dispatch, GDDR parked; shares accepted by the stand-in
+          pool; the summary block of each chip named the dispatch and why
+07:34:46  ./mine.sh stop: both miners woke GDDR ("awake", east IO 10.0 W) and closed in 5 s
+
+This run used the code of that morning, which recorded the refusal when it happened and recognised it by the open's
+general failure code. The release recognises it by the message seen here (pb_open code -14) and records it only once
+the Tensix open that follows has worked; that change, the hangup handling and the watches during the verification
+were not re-run on hardware.
+
+The notices at start named the three patches as missing from this tree (Ethernet dispatch from the recorded refusal,
+Dest clock gating and L2CPU from the source files). One dispatch notice in the whole run.
+
+2. Patched tt-metal (the three patches): Ethernet dispatch, 120 workers, under-volting in mode auto
+
+The scratch configuration directory held only the consent record (section 3), so neither chip had a profile or a
+default reading. Board 2,3 was reset at 07:35:04 (tt-smi -r 2,3 --no_reinit, rc 0, 3 s). `./mine.sh ADDRESS --chips
+"2 3"` at 07:35:15:
+
+07:36:14  self-check on chip 2: Ethernet dispatch, 12 x 10 = 120 workers, GDDR parked; golden mode 3 of 3 exact;
+          2 minutes of offline mining: 31 of 31 shares verified, 19 of 19 completeness checks equal
+07:38     start-up choices: both chips' default readings taken first (716 and 715 mV, the board reset 3 minutes
+          earlier); the firmware curves read (chip 2: 687 mV at 800 MHz, chip 3: 690 mV, both cross 700 mV);
+          one line announcing the verification of chips 2 and 3 with the expected wait
+07:38:30  chip 2: steps 700 to 685 mV in mode force (host fmax 979 MHz), golden mode 5/5 and 3/3, 5 minutes of
+          offline mining: 98.79 T MAC/s, 873 MHz, 119.0 W, readback 669.6 mV, up to 62.5 C, 93 of 93 shares, 60 of
+          60 completeness checks, 0 controls accepted; defaults restored; profile written. Wall time 6.8 minutes
+07:45:17  chip 3 (the board's other chip, after chip 2): the same at host fmax 955 MHz: 99.34 T MAC/s, 877 MHz,
+          119.2 W, readback 669.2 mV, up to 63.6 C, 123 of 123 shares, 61 of 61 checks. Wall time 6.7 minutes
+07:52:09  supervisor: chip 2 applied 685 mV force and started; 07:52:36 chip 3; after each open the summary block
+          in the supervisor log: 12 Tensix columns x 10 rows = 120 workers, Ethernet dispatch (auto: tt-metal
+          accepted it), banks 0-1 of 8 in use, instances 2-7 parked, 685 mV mode force
+07:52-08:08  mining on the stand-in pool, both chips under-volted and parked: at 08:08 chip 2 101.2 T MAC/s (10
+          minutes), 837 MHz, 126 W, readback 669 mV, 66.0 C; chip 3 100.7, 837 MHz, 124 W, 667 mV, 70.3 C; 172 and
+          165 shares verified locally and accepted, 0 controls accepted, completeness checks (every 2000th nonce)
+          2 of 2 equal on each chip; no supervisor event, no re-park; ./mine.sh status showed the same blocks
+08:08:19  ./mine.sh stop: GDDR woken ("awake") and closed at 08:08:23; defaults restored on chip 2 (08:08:30) and
+          chip 3 (08:08:36), readback 715 mV each; idle at 800 MHz; thermal-trip counters unchanged (0 and 3)
+
+No patch notice appeared with this tree.
+
+3. The question at a pseudo-terminal (no device access)
+
+Run 1, answer "y": the notice was shown and the answer recorded as declined (version 2 of the notice). Run 2,
+PEARL_UNDERVOLT_ASK=1, answer "yes": shown again, recorded as accepted; the entry script received mode auto. Run 3:
+not asked, mode auto from the record. Run 4, no terminal and an empty configuration directory: not asked, off, one
+line on standard error naming --accept-undervolt-risk; nothing recorded.
+
+Afterwards the HOLD files were removed (08:08:52) and chips 2 and 3 mined again by 08:09:33.

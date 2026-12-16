@@ -1,16 +1,16 @@
 # patches: optional changes to tt-metal
 
-None of these patches is part of upstream tt-metal, and none is needed: the miner runs on stock tt-metal without them (110 workers on a P300c, Tensix dispatch). Nothing in this repository applies them; apply them by hand to your tt-metal tree and rebuild. Together, on a P300c with 120 workers and Ethernet dispatch, they made the miner 3.7 % faster at the same power than the defaults on stock tt-metal (mean over 4 chips, [results/patches/blackhole.txt](../results/patches/blackhole.txt)).
+None of these patches is part of upstream tt-metal, and none is needed: the miner runs on stock tt-metal without them (110 workers on a P300c, Tensix dispatch). Nothing in this repository applies them; apply them by hand to your tt-metal tree and rebuild. At start the miner prints one `notice:` line for each patch it can tell is missing from the tree in `TT_METAL_HOME` (blackhole/README.md, "tt-metal patches"). Together, on a P300c with 120 workers and Ethernet dispatch, they made the miner 3.7 % faster at the same power than the defaults on stock tt-metal (mean over 4 chips, [results/patches/blackhole.txt](../results/patches/blackhole.txt)).
 
 | file | needed for | effect, mean over 4 P300c chips | apply in |
 |---|---|---|---|
-| `tt-metal-blackhole-eth-dispatch.patch` | `--dispatch-eth` / `PB_DISPATCH_ETH=1` | 120 workers instead of 110 | the tt-metal tree |
+| `tt-metal-blackhole-eth-dispatch.patch` | Ethernet dispatch (tried by default; `--dispatch-eth` / `PB_DISPATCH_ETH=1` insists) | 120 workers instead of 110 | the tt-metal tree |
 | `tt-metal-blackhole-dest-clock-gating.patch` | nothing (always active once applied) | +1.8 % at 110 workers, +1.9 % at 120 | the tt-metal tree |
 | `tt-umd-blackhole-no-l2cpu-busy-flag.patch` | nothing (always active once applied) | +0.4 % | tt-metal's UMD submodule |
 
 ## tt-metal-blackhole-eth-dispatch.patch
 
-Needed for `--dispatch-eth` / `PB_DISPATCH_ETH=1` on Blackhole. With it, tt-metal runs dispatch on Ethernet cores, so the Tensix column it otherwise keeps for dispatch becomes a worker column: 12 x 10 = 120 workers on a P300c chip instead of 11 x 10 = 110.
+Needed for Ethernet dispatch on Blackhole. The miner tries it by default and falls back to Tensix dispatch when tt-metal refuses it. With it, tt-metal runs dispatch on Ethernet cores, so the Tensix column it otherwise keeps for dispatch becomes a worker column: 12 x 10 = 120 workers on a P300c chip instead of 11 x 10 = 110.
 
 Stock tt-metal cannot open a Blackhole chip with Ethernet dispatch, for two independent reasons:
 
@@ -34,7 +34,7 @@ miner/pearl-miner build
 miner/pearl-miner offline 0 --mode golden --m 256 --panels 4 --dispatch-eth
 ```
 
-The `layout:` line printed at start must say `12 x 10 = 120 workers ... Ethernet dispatch` (on a P300c chip), and golden mode must report `"ok": true` for every nonce. Then mine with `./mine.sh ADDRESS --dispatch-eth`. Without the patch the miner stops at open with tt-metal's message and exit code 6 (configuration error).
+The `layout:` line printed at start must say `12 x 10 = 120 workers ... Ethernet dispatch` (on a P300c chip), and golden mode must report `"ok": true` for every nonce. Then mine with `./mine.sh ADDRESS`: the rebuilt tree is tried with Ethernet dispatch again (the outcome is kept per tt-metal build), and the summary at start says which dispatch each chip uses. Without the patch the default falls back to Tensix dispatch with one notice; with `--dispatch-eth` the miner stops at open with tt-metal's message and exit code 6 (configuration error).
 
 ## tt-metal-blackhole-dest-clock-gating.patch
 

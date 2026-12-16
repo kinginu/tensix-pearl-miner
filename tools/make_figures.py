@@ -37,7 +37,7 @@ THEMES = {
     "dark": dict(surface="#191919", text="#efefef", text2="#9c9c9c", grid="#303030", ours="#338ced", theirs="#e76624", est="#1f3550"),
 }
 HATCH = "////"
-TT_ROWS = ("bh_chip_v010", "bh_chip_v020", "p300", "quietbox", "wh_chip_rel", "wh_chip_new", "n300", "wh_box")   # figure order of our devices
+TT_ROWS = ("bh_chip_v010", "bh_chip_v020", "bh_chip_patched", "bh_chip_uv685", "p300", "quietbox", "quietbox_v030", "wh_chip_rel", "wh_chip_new", "n300", "wh_box")   # figure order of our devices
 
 
 def read(name):
