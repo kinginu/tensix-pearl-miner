@@ -1,0 +1,131 @@
+GDDR bank subset and parking on Blackhole (blackhole/README.md, "GDDR bank subset and parking")
+==================================================================================================
+
+Hardware: one P300c machine, chips 2 and 3 (one board), firmware bundle 19.15.0.0. tt-metal upstream 4c605266 with the
+Ethernet-dispatch, Dest-clock-gating and UMD L2CPU patches of patches/. Feature defaults: banks 0-1, instances 2-7 parked.
+Telemetry: the firmware's GDDR IO power per side (tags 73 west, 74 east, integer watts) and board input power.
+
+1. Golden mode, chip 2, feature on (each line: 3 nonces)
+---------------------------------------------------------
+
+dispatch (workers)   kernel / shape         result      GDDR at start                                  before close
+Ethernet (120)       0.2.0, m 256, 4 pan.   3 / 3 ok    instances 2-7 parked (east 10.0 -> 2.0 W)       woken, east 10.0 W
+Ethernet (120)       0.2.0, m 128           3 / 3 ok    same                                            same
+Ethernet (120)       0.1.0, m 256           3 / 3 ok    same                                            same
+Ethernet (120)       must-fail (PB_BMASK=-2) 0 / 3 ok   same                                            same
+Ethernet (120)       0.2.0, PB_GDDR_PARK=0  3 / 3 ok    stock placement, nothing parked                 -
+Tensix (110)         0.2.0, m 256           3 / 3 ok    instances 2-7 parked (east 10.0 -> 2.0 W)       woken, east 10.0 W
+Tensix (110)         0.2.0, m 128           3 / 3 ok    same                                            same
+Tensix (110)         0.1.0, m 256           3 / 3 ok    same (2.4 W parked)                             same
+Tensix (110)         must-fail (PB_BMASK=-2) 0 / 3 ok   same                                            same
+Tensix (110)         0.2.0, PB_GDDR_PARK=0  3 / 3 ok    stock placement, nothing parked                 -
+
+Idle with the chip open (golden mode): board input 205 W with all instances awake, 166 W with instances 2-7 parked.
+
+2. Exit paths, chip 2 (Ethernet dispatch). After each: 20 s with the chip closed, a plain tt-metal program (an
+interleaved buffer of 2560 x 34,816 B over all 8 banks, 20 blocking writes and a read-back), then the miner's next start
+----------------------------------------------------------------------------------------------------------------------
+
+exit path                                   miner log                                         plain program            next start
+normal end (60 s timing run)                wake-up before close: awake (east 10.0 W)         20 writes, equal         parked, golden 3 / 3
+SIGTERM (hang exit, rc 124, no close)       wake-up before hang exit: awake (east 10.0 W)     20 writes, equal (*)     parked, golden 3 / 3
+configuration error after the open (rc 6)   wake-up before close: awake (east 10.0 W)         20 writes, equal         parked, golden 3 / 3
+refused submit (close, rc 5)                wake-up before close: awake (east 10.0 W)         20 writes, equal         parked, golden 3 / 3
+uncaught exception, device open (rc 1)      wake-up before process exit: awake (east 10.0 W)  20 writes, equal (*)     parked, golden 3 / 3
+process died parked (tt-metal closed the    closed with instances 2-7 parked                  20 writes, equal         parked, golden 3 / 3
+  device, no wake-up, then exit)
+(*) after a board reset, which these two paths need because tt-metal is not closed.
+The configuration error, refused submit, uncaught exception and died-parked cases were driven by a small test program
+that opens the miner's Device and leaves by the same calls; the others are the miner itself.
+
+What the chip shows around a close (chip 2, normal end): open, all awake: west 10 / east 10 W; parked: east 2 W;
+mining: west 9 W; wake-up before close: 10 / 10 W; closed: 2-3 / 2 W, board 120 W; next open: 10 / 10 W. After the
+died-parked case the closed chip read the same 2-3 / 2 W and the next open again 10 / 10 W.
+
+3. A foreign power-flag request during mining, chip 2 (timing run; a second program opens the chip power-aware and
+requests the Tensix-enable and PHY-wake-up flags for 20 s)
+------------------------------------------------------------------------------------------------------------------
+
+GDDR: wake-up seen (east IO 10 W), instances 2-7 parked again (2.0 W)     at the request
+GDDR: wake-up seen (east IO 10 W), instances 2-7 parked again (2.0 W)     when that program closed
+then: wake-up before close: awake (east 10.0 W); plain program 20 writes equal; next start parked, golden 3 / 3.
+
+4. Reference metric, chip 2, Ethernet dispatch, 120 workers (offline mining, 8 min per arm, first 2 min dropped,
+board partner closed; order on_a, off_a, off_b, on_b)
+---------------------------------------------------------------------------------------------------------------
+
+arm     T MAC/s  M cyc/pass  aiclk  core W  ASIC C  board in W  IO west/east W  shares   checks
+on_a     97.74     205.9      815   124.5    61.3     282.2       9.0 / 2.0     132/132  20/20
+off_a    96.58     204.7      802   124.6    64.6     322.7      12.0 / 12.0    158/158  19/19
+off_b    96.58     204.7      801   125.2    65.1     323.6      12.0 / 12.0    149/149  19/19
+on_b     96.85     205.9      808   124.5    62.8     283.5       9.0 / 2.0     152/152  19/19
+
+on against off (means): -40.3 W board input, +0.7 % rate, 0.344 against 0.299 T MAC/s per board W (+15.1 %).
+A' upload per pass (median): 12.5 ms on, 14.5 ms off. Miner host CPU: 1.22 cores in all arms. No wake-up in any arm.
+
+5. Two chips through the supervisor path (chips 2 and 3 at once, a local stand-in pool, completeness checks every
+100th nonce, 30 minutes, then a normal stop)
+-------------------------------------------------------------------------------------------------------------
+
+chip   T MAC/s (10 min)  GDDR at start                                  shares verified  checks equal  GDDR at the stop
+2      95.9              instances 2-7 parked (east 10.0 -> 2.0 W)      276 / 276        70 / 70       woken, east 10.0 W
+3      96.0              instances 2-7 parked (east 10.0 -> 3.0 W)      267 / 267        69 / 69       woken, east 10.0 W
+
+Stand-in pool: 541 shares submitted, 541 accepted, 2 local-stale. No wake-up during the run; the status screen showed
+"banks 0-1 of 8, parked 2-7, parked" for both chips. Board input (both chips mining, mean over the run without its first
+3 and last minute): 450-452 W; GDDR IO west 9.0 / 9.6 W, east 2.1 / 3.0 W. After the stop only the power monitor held
+the chips.
+
+6. Findings during development (chip 2)
+---------------------------------------
+
+- The memory controller's tile is not the subchannel with the port's index in tt-metal's DRAM core list: the driver
+  lists each channel's three tiles in its own order. The first version picked the wrong tile for instances 4-7; the
+  initialisation-status check read 0 there instead of 0xdeadbeef and parking was refused before anything was written
+  (mining continued, golden exact). The tile is now chosen by row, as the board firmware numbers the ports.
+- One register read during the first pass, while B' was being uploaded, took 220 ms; the driver gives up on a read
+  after 2 ms and reported an error. The first version ended parking on that read (all instances woken, mining
+  continued). Reads are now retried within the firmware's 1 s window, and parking ends only after 3 supervision
+  checks in a row whose reads failed.
+- tt-metal's sharded host write of pages above the dispatch command limit (34,816 B A' and 52,224 B B' pages with
+  Ethernet dispatch) can stop a command queue: a stand-alone program hung in the 14th 89 MB write of 2560 one-page shards
+  over 8 banks, in the 96th over 2 banks, in the 68th of 1024 pages, and with Tensix dispatch in the 43rd of 640 pages
+  of 133,120 B. Through a same-address buffer with half pages: 500 of 500 writes, read back equal through the original
+  buffer. The miner writes A' and B' this way on a bank subset.
+
+7. Four chips with under-volting and GDDR parking together, on a pool (2026-12-16)
+----------------------------------------------------------------------------------
+
+One P300c machine, chips 0-3, firmware 19.15.0.0, Ethernet dispatch, 120 workers, completeness check every 2000th
+nonce, one supervisor, a public pool. GDDR parking at its default on every chip (banks 0-1, instances 2-7 parked).
+Under-volting from profiles: chips 1 and 2 at 685 mV set, mode force; chip 0 at defaults (firmware curve above the
+floor); chip 3 at defaults (its profile was disabled by the over-voltage exercise, results/undervolt/blackhole.txt
+section 10). Board input from the firmware's telemetry (tag 54), 10 Hz, mean per window. Rate: each chip's 10-minute
+rate at the end of the window. Start 05:57:15 UTC (window 1 includes the first minutes after the start, while the
+chips were still cool).
+
+window  T MAC/s chip 0 / 1 / 2 / 3       box     board 0,1 W  board 2,3 W  box board W
+1       98.0 / 108.5 / 103.5 / 96.5      406.5   436.6        439.1        875.7
+2       96.4 / 106.3 / 100.8 / 95.3      398.8   438.9        445.6        884.5
+3       95.9 / 105.9 / 100.5 / 95.3      397.6   439.3        446.7        886.0
+4       95.8 / 105.7 / 100.2 / 95.2      396.9   439.7        446.7        886.3
+5       95.7 / 105.5 / 100.0 / 95.0      396.3   439.1        446.4        885.5
+6       95.9 / 106.0 / 100.4 / 95.4      397.6   439.5        446.9        886.4
+
+Per chip over windows 2-6: clock chip 0 805-833 MHz, chip 1 889-893, chip 2 838-849, chip 3 800-828; core power
+121-127 W (mean per window); loaded readback chip 0 695-702 mV, chip 1 669-670 mV, chip 2 668-672 mV, chip 3
+683-690 mV; temperature up to 67.3 / 71.2 / 66.5 / 70.8 C; thermal-trip counters unchanged. GDDR: parked on every
+chip for the whole hour, 0 re-parks, no fallback. Shares: 154 submitted, 154 accepted, 0 rejected, 0 stale at the
+pool, 1 locally stale, 0 locally invalid; completeness checks 8/8, 9/9, 8/8, 8/8 equal. No supervisor event (no
+over-voltage reading, hang, foreign holder, thermal event or restart).
+
+Same tree, both features off (PEARL_UNDERVOLT=off, PB_GDDR_PARK=0: all chips at defaults, stock placement on 8 banks),
+one 10-minute window right after the hour (07:02-07:12 UTC, chips warm), not paired:
+
+arm                         T MAC/s chip 0 / 1 / 2 / 3     box     board 0,1 W  board 2,3 W  box board W  T MAC/s per board W
+both off                    95.7 / 97.8 / 95.8 / 95.8      385.0   515.5        532.7        1048.2       0.367
+both on (windows 2-6 mean)  95.9 / 105.9 / 100.4 / 95.2    397.4   439.3        446.5        885.7        0.449
+
+Both on against both off: +3.2 % rate (chip 1 +8.3 %, chip 2 +4.8 %, chips 0 and 3 within 0.4 %), 162.5 W less board
+input (-15.5 %; 76.2 W on board 0,1, 86.2 W on board 2,3, about 40 W per chip), +22 % rate per board watt. Clock
+with both off: 800-813 MHz; temperatures up to 77.5 C (both on: up to 71.2 C).

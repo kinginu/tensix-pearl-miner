@@ -124,6 +124,7 @@ PB_OPEN_ERRORS = {
     -10: "PB_GRID_NX / PB_GRID_NY must be positive integers",
     -11: "PB_PSPLIT panels do not add up to chips x panels",
     -12: "the circular buffers do not fit L1 (PB_W6 needs --g 4 on Wormhole)",
+    -13: "the buffers do not fit the DRAM banks chosen by PB_DRAM_BANKS (use more banks or fewer --panels)",
 }
 
 

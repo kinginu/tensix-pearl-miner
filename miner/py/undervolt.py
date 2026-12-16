@@ -234,6 +234,8 @@ class Driver:
             except FileNotFoundError:
                 continue
             except OSError:
+                if _exited(p):   # a zombie has closed all its descriptors; that alone makes its fd directory unreadable
+                    continue
                 try:
                     mine = os.stat(p).st_uid == os.getuid()
                 except OSError:
@@ -295,6 +297,15 @@ class Driver:
             return subprocess.run(reset_argv(self.reset_cmd())).returncode
         except OSError:
             return 127
+
+
+def _exited(proc_dir: str) -> bool:
+    """The process has exited (zombie or dead, /proc/PID/stat state Z or X); an unreadable stat counts as running."""
+    try:
+        s = open(os.path.join(proc_dir, "stat")).read()
+        return s[s.rindex(")") + 2] in "ZX"
+    except (OSError, ValueError, IndexError):
+        return False
 
 
 def reset_argv(cmd: list) -> list:

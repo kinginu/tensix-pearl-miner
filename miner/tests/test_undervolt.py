@@ -1654,8 +1654,18 @@ def test_holders_exact_names_and_unreadable_processes(tmp_path, monkeypatch):
         assert "15" in str(e.value) and "12" in str(e.value) and "not readable" in str(e.value)
         monkeypatch.setenv("PEARL_ALLOWED_HOLDERS", "tt_power_monitor.py,secret.py,probe.py,not_tt_power_monitor.py")
         assert drv.holders() == {}
+        # a zombie of this user (exited, every descriptor closed) whose fd directory cannot be read is no holder;
+        # the same process still running is one
+        fake_proc(tmp_path / "proc", {16: (["sh"], [])})
+        os.chmod(tmp_path / "proc" / "16" / "fd", 0)
+        (tmp_path / "proc" / "16" / "stat").write_text("16 (s) h) Z 1 16 16 0 -1\n")
+        assert drv.holders() == {}
+        (tmp_path / "proc" / "16" / "stat").write_text("16 (s) h) S 1 16 16 0 -1\n")
+        assert sorted(drv.holders()) == [16] and "not readable" in drv.holders()[16]
+        os.unlink(tmp_path / "proc" / "16" / "stat")
+        assert sorted(drv.holders()) == [16]
     finally:
-        for pid in (11, 12, 13, 15):
+        for pid in (11, 12, 13, 15, 16):
             os.chmod(tmp_path / "proc" / str(pid) / "fd", 0o755)
 
 

@@ -223,7 +223,7 @@ def run_pool(dev, args, logdir):
         wall = now - wall0
         write_atomic(hb_path, dict(t=now, pid=os.getpid(), chip=chip, state=state, ncores=dev.ncores, job=jidx, passes=tot["passes"], shares=tot["shares"],
                                    tiles_valid=tot["tiles_valid"], wall_s=wall, eff_tmacs=tot["tiles_valid"] * macs_tile / max(wall, 1e-9) / 1e12,
-                                   tmacs_10min=r10, stale_passes=tot["stale_passes"], setup_s=tot["setup_s"], paused_s=tot["paused_s"], tel=tel, tels=tels))
+                                   tmacs_10min=r10, stale_passes=tot["stale_passes"], setup_s=tot["setup_s"], paused_s=tot["paused_s"], tel=tel, tels=tels, gddr=dev.gddr.summary()))
 
     def should_stop():
         return STOP.is_set() or time.time() >= t_end or (args.stop_file and os.path.exists(args.stop_file))

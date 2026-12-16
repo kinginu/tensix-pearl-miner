@@ -22,6 +22,9 @@
 #                       firmware's voltage message is unchecked and a bad write could damage a chip
 #   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)
 #   --dry-run           detect, write the config and print every command without building or opening a device
+#   --dram-banks N      Blackhole: place the miner's DRAM buffers on N banks (PB_DRAM_BANKS; default 2 where GDDR
+#                       parking is on; 8 = stock placement). See "GDDR bank subset and parking" in blackhole/README.md
+#   --no-gddr-park      Blackhole: stock placement on all banks and no GDDR parking (PB_GDDR_PARK=0)
 # Requires TT_METAL_HOME: a built tt-metal tree. Everything else is created on the first run.
 set -euo pipefail
 
@@ -63,6 +66,8 @@ while [ $# -gt 0 ]; do
     --undervolt) export PEARL_UNDERVOLT=profile; shift ;;
     --skip-selfcheck) SKIP_CHECK=1; shift ;;
     --dry-run) DRY=1; shift ;;
+    --dram-banks) export PB_DRAM_BANKS=${2:?}; shift 2 ;;
+    --no-gddr-park) export PB_GDDR_PARK=0; shift ;;
     -*) die "unknown option $1 (see ./mine.sh --help)" ;;
     *) [ -z "$ADDR" ] || [ "$ADDR" = "$1" ] || die "two payout addresses given ($ADDR and $1)"; ADDR=$1; shift ;;
     esac

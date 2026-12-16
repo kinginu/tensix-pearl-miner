@@ -499,6 +499,9 @@ class Supervisor:
             except (OSError, uvlib.Refused):
                 pass
         self.blocked[pair] = f"{why}; board reset and verified (heartbeat restarted, default readback on both chips); left stopped for a person"
+        for ch in board:   # a note from an earlier unconfirmed reset would contradict the board's state now
+            if ch.state == "DISABLED":
+                ch.note = f"board {pair},{pair + 1}: {self.blocked[pair]}"
         self.say(f"pair {pair}: board reset verified after the over-voltage reading; both chips stay stopped for a person")
 
     def uv_heartbeat(self, c: int):

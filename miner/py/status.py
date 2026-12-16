@@ -95,6 +95,14 @@ for chip in CHIPS:
           + (f" under-volt not applied at this start: {sc['uv_skipped']}" if sc.get("uv_skipped") else "")
           + (f" !! FOREIGN HOLDER on this under-volted chip: {sc['uv_foreign']}" if sc.get("uv_foreign") else ""))
 print(f"box: {tot10:.1f} T MAC/s (sum of fresh 10-minute chip rates)")
+for chip in CHIPS:   # GDDR bank subset and parking (miner/py/gddr.py), from the miner's heartbeat
+    hb = load(os.path.join(L, f"chip{chip}", "heartbeat.json")) or {}
+    g = hb.get("gddr")
+    if g:
+        stale = now - hb.get("t", 0) > 60   # the miner's last word, not the chip's state now
+        print(f"  chip {chip} GDDR" + (f" (last heartbeat {age(hb.get('t'))}, not current)" if stale else "")
+              + f": banks {g['banks']} of {g['of']}, parked {g['parked']}, {g['state']}"
+              + (f" ({g['why']})" if g.get("why") else "") + (f", re-parked {g['reparks']}x" if g.get("reparks") else ""))
 addr = None
 if CFG and os.path.exists(CFG):
     addr = load(CFG).get("wallet")

@@ -24,6 +24,7 @@
 #include <tt-metalium/mesh_event.hpp>
 #include <tt-metalium/tensor_accessor_args.hpp>
 #include <tt-metalium/bfloat8.hpp>
+#include <tt-metalium/memory/buffer/buffer_distribution_spec.hpp>
 
 using namespace tt;
 using namespace tt::tt_metal;
@@ -40,6 +41,9 @@ struct State {
     Cfg c{};
     std::shared_ptr<distributed::MeshDevice> mesh;
     std::shared_ptr<distributed::MeshBuffer> A[2], B[2], J, H[2], PR[2], Q[2];
+    std::shared_ptr<distributed::MeshBuffer> AW[2], BW[2]; // what the A' and B' uploads write: the buffer or its view
+    std::shared_ptr<distributed::MeshBuffer> CHK;          // bank subset only: pattern check of the banks in use
+    uint32_t nbanks = 0, nbanks_dev = 0;                   // DRAM banks the buffers use (PB_DRAM_BANKS), banks of the chip
     std::optional<distributed::MeshWorkload> wl[2][2];   // [slot][B' buffer]
     uint32_t nb = 1, bsel = 0;                             // B' buffers (2 with PB_BBUF2=1) and the one passes use
     std::optional<distributed::MeshEvent> done[2];
@@ -289,9 +293,24 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
     // PB_RAMP_MS > 0: staged start (the host sets a per-pass row step in a second parameter page, kernels/reader.cpp)
     S->ramp = ramp_ms > 0;
     const uint32_t QB = S->ramp ? 128 : 64;
+    // PB_DRAM_BANKS=N (set by miner/py/gddr.py): every DRAM buffer on banks 0..N-1, one page per shard; else stock
+    S->nbanks_dev = mesh->allocator()->get_num_banks(BufferType::DRAM);
+    S->nbanks = S->nbanks_dev;
+    if (const char* e = std::getenv("PB_DRAM_BANKS"); e && *e) {
+        char* end = nullptr;
+        const long v = strtol(e, &end, 10);
+        if (*end || v < 1) {
+            fprintf(stderr, "pb_open: PB_DRAM_BANKS must be a bank count from 1 to %u, not '%s'\n", S->nbanks_dev, e);
+            return fail(-5);
+        }
+        S->nbanks = std::min<uint32_t>(v, S->nbanks_dev);
+    }
+    const bool subset = S->nbanks < S->nbanks_dev;
+    std::vector<CoreCoord> banks;
+    for (uint32_t b = 0; b < S->nbanks; b++) banks.push_back(CoreCoord{b, 0});
     // DRAM: B' grows with the core count; check the buffers fit the free space of a bank before allocating them
     {
-        const uint32_t nbank = mesh->allocator()->get_num_banks(BufferType::DRAM);
+        const uint32_t nbank = S->nbanks;
         auto per_bank = [&](uint64_t pages, uint64_t page) { return (pages + nbank - 1) / nbank * page; };
         const uint64_t b_bank = per_bank((uint64_t)NG * NPG, PB);
         const uint64_t rest = 2 * (per_bank((uint64_t)Mt * c.RPS, c.APT * AB) + per_bank(2ull * n_cores, HP) + per_bank(2ull * n_cores, 64) + per_bank(QB / 64, 64)) +
@@ -303,21 +322,36 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
             if (w.w6) pmax &= ~1ull;   // W6 runs only an even panel count
             fprintf(stderr, "pb_open: the buffers need %.2f GB per DRAM bank (%u banks), %.2f GB are free: at most %llu panels fit at %u cores\n",
                     need / 1e9, nbank, have / 1e9, (unsigned long long)pmax, n_cores);
-            return fail(-8);
+            return fail(subset ? -13 : -8);
         }
     }
-    auto mk = [&](uint32_t page, uint64_t bytes) {
+    // spp pages per shard and an address: the write views below
+    auto mk = [&](uint32_t page, uint64_t bytes, uint32_t spp = 1, std::optional<DeviceAddr> at = std::nullopt) {
         distributed::DeviceLocalBufferConfig local{.page_size = page, .buffer_type = BufferType::DRAM};
+        if (subset) local.sharding_args = BufferShardingArgs(BufferDistributionSpec(Shape{1, (uint32_t)(bytes / page)}, Shape{1, spp}, banks));
         distributed::ReplicatedBufferConfig rep{.size = bytes};
-        return distributed::MeshBuffer::create(rep, local, mesh.get());
+        return distributed::MeshBuffer::create(rep, local, mesh.get(), at);
     };
-    for (uint32_t b = 0; b < S->nb; b++) S->B[b] = mk(PB, (uint64_t)NG * NPG * PB);
+    // Host writes of sharded pages above the dispatch command limit can stop a command queue: on a bank subset A' and
+    // B' are written through a view at the same address with k equal pieces per page (k per shard), the same bytes.
+    auto wview = [&](const std::shared_ptr<distributed::MeshBuffer>& buf, uint32_t page, uint64_t bytes) {
+        if (!subset || page <= 30720) return buf;
+        uint32_t k = 2;
+        while (page % k || (page / k) % 64 || page / k > 30720) k++;
+        return mk(page / k, bytes, k, buf->address());
+    };
+    for (uint32_t b = 0; b < S->nb; b++) {
+        S->B[b] = mk(PB, (uint64_t)NG * NPG * PB);
+        S->BW[b] = wview(S->B[b], PB, (uint64_t)NG * NPG * PB);
+    }
     for (int s = 0; s < 2; s++) {
         S->A[s] = mk(c.APT * AB, (uint64_t)Mt * c.RPS * c.APT * AB);
+        S->AW[s] = wview(S->A[s], c.APT * AB, (uint64_t)Mt * c.RPS * c.APT * AB);
         S->H[s] = mk(HP, (uint64_t)2 * n_cores * HP);
         S->PR[s] = mk(64, (uint64_t)2 * n_cores * 64);
         S->Q[s] = mk(64, QB);
     }
+    if (subset) S->CHK = mk(2048, 2048ull * 4 * S->nbanks);   // 4 pages per bank in use
     S->J = c.VSTRIDE ? mk(512, (uint64_t)Mt * Nt * 512) : mk(512, 512);
     const uint32_t cb_a = 0, cb_b = 1, cb_j = 16, cb_j2 = 17, cb_prof = 18, cb_prof2 = 19, t1_cb = 21;
     const uint32_t PROFB = 4 * (16 + 128 + 16) + HP;
@@ -390,7 +424,7 @@ int pb_open(const uint32_t* cfg, const char* kdir, uint32_t* info) {
 int pb_upload_b(const void* data) {
     distributed::Finish(S->mesh->mesh_command_queue(0));
     distributed::Finish(S->mesh->mesh_command_queue(1));
-    S->mesh->mesh_command_queue(0).enqueue_write_mesh_buffer(S->B[0], data, true);
+    S->mesh->mesh_command_queue(0).enqueue_write_mesh_buffer(S->BW[0], data, true);
     S->bsel = 0;
     return 0;
 }
@@ -399,7 +433,7 @@ int pb_upload_b(const void* data) {
 // other buffer; the next pb_submit's CQ1 event orders its pass behind this upload. Then pb_set_b(buf).
 int pb_upload_b_async(int buf, const void* data) {
     if (buf < 0 || buf >= (int)S->nb || buf == (int)S->bsel) return -1;
-    S->mesh->mesh_command_queue(1).enqueue_write_mesh_buffer(S->B[buf], data, false);
+    S->mesh->mesh_command_queue(1).enqueue_write_mesh_buffer(S->BW[buf], data, false);
     return 0;
 }
 
@@ -421,7 +455,7 @@ int pb_submit(int s, const void* a_tiles, const uint32_t* params16, double* time
     std::vector<uint32_t> q(S->ramp ? 32 : 16);
     memcpy(q.data(), params16, 64);
     if (S->ramp) q[16] = S->ramp_step;
-    if (a_tiles) cq1.enqueue_write_mesh_buffer(S->A[s], a_tiles, false);
+    if (a_tiles) cq1.enqueue_write_mesh_buffer(S->AW[s], a_tiles, false);
     cq1.enqueue_write_mesh_buffer(S->Q[s], q.data(), true);
     auto up = cq1.enqueue_record_event();
     times_us[0] = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1e6;
@@ -476,6 +510,34 @@ int pb_set_ramp(uint32_t step) {
     S->ramp_step = step;
     return 0;
 }
+
+// DRAM banks of the buffers: out = [banks used, banks of the chip]; banks used are 0..out[0]-1.
+int pb_dram(uint32_t* out) {
+    out[0] = S->nbanks;
+    out[1] = S->nbanks_dev;
+    return 0;
+}
+
+// Write a pattern from seed into the check buffer on the banks in use and read it back (device idle, CQ0).
+// Returns 0 equal, 1 different, -1 no check buffer (stock placement) or an error.
+int pb_dram_check(uint32_t seed) {
+    if (!S || !S->mesh || !S->CHK) return -1;
+    try {
+        std::vector<uint32_t> w(S->CHK->size() / 4), r;
+        uint32_t x = seed * 2654435761u + 1;
+        for (auto& v : w) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; v = x; }
+        auto& cq = S->mesh->mesh_command_queue(0);
+        cq.enqueue_write_mesh_buffer(S->CHK, w.data(), true);
+        distributed::EnqueueReadMeshBuffer(cq, r, S->CHK, true);
+        return r == w ? 0 : 1;
+    } catch (const std::exception& e) {
+        fprintf(stderr, "pb_dram_check: %s\n", e.what());
+        return -1;
+    }
+}
+
+// Device id of the open chip for gddr.cpp, -1 when no device is open.
+int pb_open_device_id() { return S && S->mesh ? (int)S->mesh->get_device_ids()[0] : -1; }
 
 // Grid, dispatch and A' multicast layout chosen by pb_open (for logs and result files).
 int pb_layout(char* out, uint32_t n) { return snprintf(out, n, "%s", S->layout.c_str()); }

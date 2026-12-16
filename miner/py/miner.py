@@ -30,6 +30,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pbcommon as pc  # noqa: E402
 import workers  # noqa: E402
+import gddr  # noqa: E402
 
 pg = pc.pg
 U32 = ctypes.c_uint32
@@ -62,6 +63,10 @@ class Device:
             config_exit(str(e))
         if self.ramp_ms > 0 and not hasattr(L, "pb_set_ramp"):
             config_exit(f"PB_RAMP_MS / --ramp-ms: the {pc.ARCH} device library has no staged start")
+        try:   # GDDR bank subset (miner/py/gddr.py): decided before the open, PB_DRAM_BANKS for the library
+            gddr_plan = gddr.plan(pc.ARCH, log_event)
+        except ValueError as e:
+            config_exit(str(e))
         arr = np.array([cfg[k] for k in ("m", "P", "D", "PF", "G", "APT", "RPS", "KGT", "MAXHITS", "VSTRIDE", "NOREL", "LBH", "PACE")], np.uint32)
         info = np.zeros(8, np.uint32)
         rc = L.pb_open(pc.ptr(arr), pc.KERNEL_DIR.encode(), pc.ptr(info))
@@ -113,6 +118,10 @@ class Device:
             log_event(f"WARNING: one multicast rectangle per run of columns instead of one per row: {self.onerect_fallback}")
         self.hits = [np.zeros(2 * self.ncores * self.hp // 4, np.uint32) for _ in range(2)]
         self.prof = [np.zeros(2 * self.ncores * 16, np.uint32) for _ in range(2)]
+        # GDDR parking: from here on every pb_close wakes the parked instances first
+        self.gddr = gddr.attach_device(self, gddr_plan, log_event)
+        if self.gddr.describe():
+            self.layout += "; " + self.gddr.describe()
 
     TEL_KEYS = ("aiclk", "vcore_mv", "tdp_w", "tdc_a", "asic_c", "board_c", "fan", "throttle_c")
 
@@ -183,6 +192,7 @@ class Device:
         self.inflight -= 1
         if self.inflight == 0:
             self.t_idle = time.time()
+        self.gddr.tick()
         prof = self.parse_prof(slot)
         if self.ramp_used[slot] and self.ramp_ms > 0:
             # measured row work: the pass less the stagger of its last row; not positive means a wrapped clock
@@ -267,6 +277,7 @@ RAMP_CLOCK_LIMIT = 1 << 31   # wall-clock cycles
 
 def hang_exit(why: str):
     log_event(f"HANG: {why}; exiting without close, reset the pair before the next open")
+    gddr.on_exit("hang exit")
     os._exit(124)
 
 
