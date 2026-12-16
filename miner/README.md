@@ -19,7 +19,8 @@
 | `py/pool_miner.py` | one chip on the pool |
 | `py/share_worker.py` | per-chip share check (official PlainProof + verifier + reference hash) before submission |
 | `py/bshare.py` | B' generated once per pool header into `/dev/shm`, shared by the chips |
-| `py/supervisor.py` | restarts, hang recovery (board reset), thermal stop |
+| `py/supervisor.py` | restarts, hang recovery (board reset), thermal stop, optional under-volting around each miner run |
+| `undervolt`, `py/undervolt.py` | Blackhole, experimental, off by default: per-chip core voltage below the firmware floor (`status`, `profile`, `apply`, `restore`, `calibrate`; exit codes in its `--help` header and in the Blackhole README); read "Under-volting" in [blackhole/README.md](../blackhole/README.md) before using it |
 | `py/status.py`, `py/stage_summary.py`, `py/summarize.py` | status screen and log summaries |
 | `bench/` | Blackhole multi-chip offline benchmark (`run_box.sh`) with telemetry, host monitor and thermal watchdog; kernel-version comparison on one chip (`kernel_ab.sh`); `bench/py/` summaries and the power model |
 | `tests/` | host-side tests that need no device |
@@ -106,7 +107,8 @@ Miner exit codes: 0 normal end, 3 pool client halted, 5 the device refused a pas
 ## Tests without a device
 
 ```
-.venv/bin/python -m pytest -q miner/tests                          # imports, target encoding, nonce layout, architecture selection
+.venv/bin/python -m pytest -q miner/tests                          # imports, target encoding, nonce layout, architecture selection,
+                                                                   # under-volting guard rails and supervisor policy (fake driver)
 clang++-20 -O3 -march=native -std=c++20 -fPIC -shared -o common/build_gen/libpbgen.so common/gen.cpp
 .venv/bin/python miner/py/test_gen.py common/build_gen/libpbgen.so   # host generator vs reference model
 PEARL_SYSFS=/path/to/fake/sysfs ./mine.sh prl1p... --dry-run       # detection and commands on a simulated host

@@ -589,7 +589,7 @@ def main():
     out = open(os.path.join(args.logdir, f"{args.tag}.jsonl"), "a", buffering=1)
     out.write(json.dumps(dict(kind="start", mode=args.mode, version=pc.VERSION, switches=dev.switches, layout=dev.layout,
                               onerect_fallback=dev.onerect_fallback, ncores=dev.ncores,
-                              ramp_ms=dev.ramp_ms, argv=sys.argv, t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))) + "\n")
+                              ramp_ms=dev.ramp_ms, undervolt=pc.UNDERVOLT, argv=sys.argv, t=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))) + "\n")
     rc = 0
     if args.mode == "golden":
         rc = 0 if run_golden(dev, args, out) else 1

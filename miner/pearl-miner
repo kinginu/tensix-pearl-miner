@@ -8,7 +8,8 @@
 #   offline CHIP ARGS  the offline driver (py/miner.py: selftest, golden, timing, synthetic mining) on one chip
 # Environment: TT_METAL_HOME (required), PEARL_ARCH (blackhole or wormhole; default: detected), PEARL_POOL_CONFIG
 # (default miner/config.local.json), PEARL_CHIPS (default: every chip on the host), PEARL_LOGDIR (default logs/pool),
-# PEARL_PY (default .venv/bin/python).
+# PEARL_PY (default .venv/bin/python), PEARL_UNDERVOLT (Blackhole, experimental: profile or a set value in mV; default
+# off; see miner/undervolt and blackhole/README.md).
 set -u
 . "$(dirname "$0")/env.sh"
 CFG=${PEARL_POOL_CONFIG:-$ROOT/miner/config.local.json}
@@ -38,7 +39,7 @@ start)
         [ -e "$L/$f" ] && { echo "$L/$f exists: $(tail -1 "$L/$f"); remove it after diagnosis"; exit 3; }
     done
     mkdir -p "$L"; rm -f "$L/SUPERVISOR_STOP"
-    echo "$(date -u +%FT%TZ) start arch $ARCH rev $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) chips $CHIPS args $*" >> "$L/events.log"
+    echo "$(date -u +%FT%TZ) start arch $ARCH rev $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) chips $CHIPS undervolt ${PEARL_UNDERVOLT:-off} args $*" >> "$L/events.log"
     # A running tmux server would start the session with its own environment: pass TT_*, PEARL_* and the documented
     # device switches (blackhole/README.md, wormhole/README.md) explicitly.
     tenv=() pbs=()
@@ -78,7 +79,7 @@ offline)
     timeout -s INT "${TMO:-900}" "$PY" "$ROOT/miner/py/miner.py" --lib "$LIB" "$@"
     ;;
 *)
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
     [ "$cmd" = help ] || exit 2
     ;;
 esac

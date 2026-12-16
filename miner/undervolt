@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""undervolt: per-chip under-volting for Blackhole, experimental and off by default (see blackhole/README.md).
+
+  miner/undervolt status CHIP      read-only: curve, voltages, clock, applied profile, trip counter
+  miner/undervolt profile CHIP     search the chip's lowest clean set value and write its profile file
+  miner/undervolt apply CHIP --profile | --set MV [--mode pin|force]
+  miner/undervolt restore CHIP     back to firmware defaults
+  miner/undervolt calibrate CHIP   within 10 minutes after a board reset: record the chip's own default readback
+
+Exit codes: 0 done; 1 profile found no operating point; 2 refused for now (chip held or not idle, lock busy, state
+unknown: run restore); 3 message path unhealthy; 4 over-voltage reading, board reset and verified; 5 no usable profile;
+7 over-voltage reading, reset NOT confirmed (do not use the board); 8 board gone; 9 refused until something is changed
+(reset tool, board, firmware, driver, calibration, option); 10 configuration directory not writable; 11 other I/O
+error; 124 hang; 130 interrupted.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "py"))
+import undervolt  # noqa: E402
+
+sys.exit(undervolt.main())

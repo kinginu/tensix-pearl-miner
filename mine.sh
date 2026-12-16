@@ -16,6 +16,10 @@
 #                       (PB_DISPATCH_ETH=1; needs the tt-metal patch in patches/README.md). Wormhole: the default
 #   --ramp-ms MS        Blackhole: start the grid rows one after the other for MS milliseconds (PB_RAMP_MS; default
 #                       off). Experimental; no reduction of the start-up power rise was visible in telemetry
+#   --undervolt         Blackhole, experimental, off by default: run each chip at the lowered core voltage of its
+#                       profile (PEARL_UNDERVOLT=profile, or a set value in mV; profiles come from
+#                       `miner/undervolt profile CHIP`). Read "Under-volting" in blackhole/README.md first: the
+#                       firmware's voltage message is unchecked and a bad write could damage a chip
 #   --skip-selfcheck    do not run the on-device self-check before mining (it runs once per code revision)
 #   --dry-run           detect, write the config and print every command without building or opening a device
 # Requires TT_METAL_HOME: a built tt-metal tree. Everything else is created on the first run.
@@ -56,6 +60,7 @@ while [ $# -gt 0 ]; do
     --chips) CHIPS=${2:?}; shift 2 ;;
     --dispatch-eth) export PB_DISPATCH_ETH=1; shift ;;
     --ramp-ms) export PB_RAMP_MS=${2:?}; shift 2 ;;
+    --undervolt) export PEARL_UNDERVOLT=profile; shift ;;
     --skip-selfcheck) SKIP_CHECK=1; shift ;;
     --dry-run) DRY=1; shift ;;
     -*) die "unknown option $1 (see ./mine.sh --help)" ;;
@@ -100,6 +105,12 @@ if [ -n "${PB_RAMP_MS:-}" ]; then
     [[ "$PB_RAMP_MS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--ramp-ms / PB_RAMP_MS must be a non-negative number of milliseconds, not '$PB_RAMP_MS'"
     [ "$ARCH" = blackhole ] || die "--ramp-ms / PB_RAMP_MS is a Blackhole option; the $ARCH device library has no staged start"
 fi
+# --undervolt / PEARL_UNDERVOLT: off, profile, or a set value in mV (the range of miner/undervolt), Blackhole only
+UV=${PEARL_UNDERVOLT:-off}
+if [ "$UV" != off ]; then
+    [ "$ARCH" = blackhole ] || die "--undervolt / PEARL_UNDERVOLT is a Blackhole option"
+    [ "$UV" = profile ] || { [[ "$UV" =~ ^[0-9]+$ ]] && [ "$UV" -ge 670 ] && [ "$UV" -le 700 ]; } || die "PEARL_UNDERVOLT must be off, profile or a set value from 670 to 700 (mV), not '$UV'"
+fi
 FOUND=$(all_chips | paste -sd' ')
 CHIPS=${CHIPS:-$FOUND}
 [ -n "${CHIPS// /}" ] || die "no chips found"
@@ -108,6 +119,7 @@ UNIT=$([ "$ARCH" = wormhole ] && echo board || echo chip)
 say "tensix-pearl-miner $(cat "$ROOT/VERSION")"
 say "board: $ARCH ($cards), ${UNIT}s found: $FOUND; mining on: $CHIPS"
 [ "$ARCH" = blackhole ] && say "dispatch: $([ "${PB_DISPATCH_ETH:-0}" = 0 ] && echo "Tensix (default)" || echo Ethernet); staged start: $([ -n "${PB_RAMP_MS:-}" ] && echo "${PB_RAMP_MS} ms" || echo off)"
+[ "$UV" != off ] && say "under-volting: $UV (EXPERIMENTAL; unchecked firmware voltage message, see blackhole/README.md; chips without a profile run at defaults)"
 if [ "$DRY" = 1 ]; then
     for c in $CHIPS; do
         (chip_env "$c"; echo "[dry-run] $UNIT $c: TT_VISIBLE_DEVICES=$TT_VISIBLE_DEVICES TT_DEV=$TT_DEV${PEARL_MESH:+ PEARL_MESH=$PEARL_MESH}${PB_PSPLIT:+ PB_PSPLIT=$PB_PSPLIT}, board device /dev/tenstorrent/$(chip_devs "$c" | paste -sd,)")
@@ -198,7 +210,7 @@ fi
 nb=$(( $(nproc) / 2 )); [ "$nb" -le 8 ] || nb=8; [ "$nb" -ge 2 ] || nb=2
 export PEARL_CHIPS=$CHIPS
 say "starting the miner on ${UNIT}s $CHIPS"
-[ "$DRY" = 1 ] && echo "[dry-run] environment: PEARL_ARCH=$PEARL_ARCH PEARL_CHIPS='$PEARL_CHIPS' PEARL_POOL_CONFIG=$PEARL_POOL_CONFIG${PB_DISPATCH_ETH:+ PB_DISPATCH_ETH=$PB_DISPATCH_ETH}${PB_RAMP_MS:+ PB_RAMP_MS=$PB_RAMP_MS}"
+[ "$DRY" = 1 ] && echo "[dry-run] environment: PEARL_ARCH=$PEARL_ARCH PEARL_CHIPS='$PEARL_CHIPS' PEARL_POOL_CONFIG=$PEARL_POOL_CONFIG${PB_DISPATCH_ETH:+ PB_DISPATCH_ETH=$PB_DISPATCH_ETH}${PB_RAMP_MS:+ PB_RAMP_MS=$PB_RAMP_MS}${PEARL_UNDERVOLT:+ PEARL_UNDERVOLT=$PEARL_UNDERVOLT}"
 run "$MINER" start --check-every 2000 --b-threads "$nb"
 cat <<EOF
 

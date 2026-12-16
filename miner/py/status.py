@@ -31,7 +31,7 @@ for f in ("HALT", "THERMAL_HALT", "SUPERVISOR_STOP"):
 sv = load(os.path.join(L, "supervisor-status.json"))
 if sv:
     print(f"supervisor: updated {age(sv['t'])}, stop_all {sv['stop_all']}, thermal {sv['thermal']}, "
-          f"resets {sv.get('resets')}")
+          f"resets {sv.get('resets')}" + "".join(f"\n  !! board {','.join(str(x) for x in v['chips'])}: {v['why']}" for v in (sv.get("blocked") or {}).values()) + (f", under-volt {sv['undervolt']} (experimental)" if sv.get("undervolt", "off") != "off" else ""))
 ps = load(os.path.join(L, "pool-status.json"))
 if ps:
     c = ps["counts"]
@@ -55,9 +55,10 @@ ARCH = os.environ.get("PEARL_ARCH", "blackhole")
 for c in CHIPS:
     if os.path.exists(os.path.join(L, f"chip{c}", "HOLD")):
         print(f"  chip {c} is held (chip{c}/HOLD)")
-print(f"{'chip' if ARCH == 'blackhole' else 'board':>5} {'state':>9} {'pid':>8} {'run':>4} {'T MAC/s 10m':>11} {'eff':>6} {'shares':>6} {'acc':>5} {'rej':>4} {'stale':>5} {'ASIC C':>6} {'MHz':>5} {'W':>5} {'cores':>5}  heartbeat")
+print(f"{'chip' if ARCH == 'blackhole' else 'board':>5} {'state':>9} {'pid':>8} {'run':>4} {'T MAC/s 10m':>11} {'eff':>6} {'shares':>6} {'acc':>5} {'rej':>4} {'stale':>5} {'ASIC C':>6} {'MHz':>5} {'W':>5} {'cores':>5} {'set mV':>6} {'V mV':>5} {'uv':>5}  heartbeat")
 tot10 = 0.0
 for chip in CHIPS:
+    vrb = None
     hb = load(os.path.join(L, f"chip{chip}", "heartbeat.json")) or {}
     sc = (sv or {}).get("chips", {}).get(str(chip), {})
     pc = ((ps2 if sc.get("pool") == "pool2" else ps) or {}).get("per_chip", {}).get(str(chip), {})
@@ -73,10 +74,12 @@ for chip in CHIPS:
         hw = (glob.glob(d + "/hwmon*") or [None])[0]
         rd = lambda n: (int(open(f"{hw}/{n}").read()) if hw and os.path.exists(f"{hw}/{n}") else None)  # noqa: E731
         T, P = rd("temp1_input"), rd("power1_input")
+        vrb = rd("in0_input")   # regulator output as the driver reports it: under load when the chip mines
         try:
             mhz = int(open(f"/sys/class/tenstorrent/tenstorrent!{chip}/tt_aiclk").read().split()[0])
         except (OSError, ValueError, IndexError):
             mhz = None
+    uv = sc.get("uv") or {}   # under-volt setting the supervisor applied (set value; "V mV" is the loaded readback)
     r10 = hb.get("tmacs_10min")
     fresh = hb and now - hb.get("t", 0) < 30
     if r10 and fresh:
@@ -86,7 +89,11 @@ for chip in CHIPS:
     print(f"{chip:>5} {sc.get('state', '-'):>9} {str(sc.get('pid') or '-'):>8} {sc.get('restarts', 0):>4} "
           f"{r10s:>11} {effs:>6} {hb.get('shares', '-'):>6} "
           f"{pc.get('accepted', 0):>5} {pc.get('rejected', 0):>4} {pc.get('stale', 0):>5} {(T / 1000 if T else 0):>6.1f} {str(mhz or '-'):>5} "
-          f"{(P / 1e6 if P else 0):>5.0f} {str(hb.get('ncores') or '-'):>5}  {hb.get('state', '-') if hb else '-'} {age(hb.get('t')) if hb else ''} {sc.get('note', '')}")
+          f"{(P / 1e6 if P else 0):>5.0f} {str(hb.get('ncores') or '-'):>5} {str(uv.get('set_mv') or '-'):>6} {str(vrb or '-'):>5} {uv.get('mode') or '-':>5}  "
+          f"{hb.get('state', '-') if hb else '-'} {age(hb.get('t')) if hb else ''} {sc.get('note', '')}"
+          + (f" {sc['uv_retest']}" if sc.get("uv_retest") else (f" under-volt off: {sc['uv_off']}" if sc.get("uv_off") else ""))
+          + (f" under-volt not applied at this start: {sc['uv_skipped']}" if sc.get("uv_skipped") else "")
+          + (f" !! FOREIGN HOLDER on this under-volted chip: {sc['uv_foreign']}" if sc.get("uv_foreign") else ""))
 print(f"box: {tot10:.1f} T MAC/s (sum of fresh 10-minute chip rates)")
 addr = None
 if CFG and os.path.exists(CFG):
@@ -106,7 +113,7 @@ if addr and "herominers" in (ps or {}).get("pool", ""):
         print(f"pool site: unavailable ({e!r})")
 errs = []
 for f in sorted(glob.glob(os.path.join(L, "supervisor-*.log")))[-2:]:
-    errs += [x.strip() for x in open(f) if any(k in x for k in ("HANG", "HALT", "DISABLED", "foreign", "stalled", "rc 1", "exited rc 124", "tt-smi"))]
+    errs += [x.strip() for x in open(f) if any(k in x for k in ("HANG", "HALT", "DISABLED", "foreign", "stalled", "rc 1", "exited rc 124", "tt-smi", "UNDER-VOLT", "FOREIGN HOLDER"))]
 for e in (ps or {}).get("last_errors", [])[-3:]:
     errs.append("pool: " + e)
 if errs:

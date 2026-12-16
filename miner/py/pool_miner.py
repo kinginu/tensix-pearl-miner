@@ -181,7 +181,7 @@ def run_pool(dev, args, logdir):
                  nonce_len=pc.NONCE_LEN, nonce_salt=os.environ["PEARL_NONCE_SALT"], check_every=args.check_every,
                  tiles_pass=tiles_pass, aiclk_mhz=dev.mhz, a_threads=args.a_threads, b_threads=args.b_threads,
                  version=pc.VERSION, switches=dev.switches, layout=dev.layout, onerect_fallback=dev.onerect_fallback,
-                 ramp_ms=dev.ramp_ms))
+                 ramp_ms=dev.ramp_ms, undervolt=pc.UNDERVOLT))
     bbuf = None if args.share_b else np.zeros(pc.b_tiles_bytes(dev.n), np.uint8)
     bshare.cleanup()
     gen = core.Gen(dev, args.m, args.a_threads)
@@ -450,7 +450,8 @@ def main():
         dev.lib.pb_close()
         core.config_exit("--double-b: the library did not create two B' buffers")
     core.log_event(f"device open: chip {pc.CHIP_TAG}, {dev.ncores} cores, aiclk {dev.mhz:.0f} MHz, n {dev.n}, {time.time() - t0:.1f} s; {dev.layout}"
-                   + (f"; staged start over {dev.ramp_ms:.0f} ms" if dev.ramp_ms > 0 else ""))
+                   + (f"; staged start over {dev.ramp_ms:.0f} ms" if dev.ramp_ms > 0 else "")
+                   + (f"; under-volt {pc.UNDERVOLT}" if pc.UNDERVOLT else ""))
     rc = run_pool(dev, args, args.logdir)
     t0 = time.time()
     dev.lib.pb_close()

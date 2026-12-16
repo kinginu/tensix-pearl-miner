@@ -38,6 +38,8 @@ if CHIP_TAG is not None:
 NONCE_SALT = [(b & 127) - 64 for b in bytes.fromhex(os.environ.get("PEARL_NONCE_SALT", ""))]
 assert len(NONCE_SALT) <= 16
 NONCE_LEN += len(NONCE_SALT)
+# What the supervisor applied to this chip before the start (miner/undervolt); only recorded in the run logs
+UNDERVOLT = os.environ.get("PEARL_UNDERVOLT_APPLIED", "")
 # Worker cores come from the opened device. PEARL_NCORES set by the user (not "0", not exported by env.sh, which marks
 # its own value with PEARL_NCORES_SRC=env) is an expectation that must match it (check_ncores).
 _NC = os.environ.get("PEARL_NCORES", "")

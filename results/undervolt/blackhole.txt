@@ -1,0 +1,303 @@
+Blackhole under-volting (miner/undervolt, blackhole/README.md "Under-volting"): how far the core voltage of a P300c
+chip can be lowered while the miner stays exact, what it gains at the firmware's 125 W limit, and where it fails.
+2026-12-14 and 2026-12-15 (UTC).
+
+Four chips of two P300c boards (chips 0 and 1: one board; chips 2 and 3: the other), firmware bundle 19.15.0.0,
+driver 2.11.0, firmware limit 125 W per ASIC (core rail). Sections 1-6: three chips, 110 workers, Tensix dispatch.
+Sections 7 and 9: 120 workers, Ethernet dispatch. Every figure is per chip or a mean over the chips named.
+Chips 2 and 3 in sections 1-6: miner 0.2.0, messages sent by a measurement script (the method the tool implements).
+Chip 1, and all chips in sections 7-9: the miner at the revision that adds the tool (after release 0.2.1), with the
+tool itself (miner/undervolt profile / apply / restore, and through the supervisor), tt-metal with the Dest clock
+gating patch (patches/README.md) in every arm.
+Conditions on chip 1 in sections 2 and 4: the board's other chip was loaded at about 125 W during the first search
+and open and idle at 1350 MHz and 34 W later. In the runs of chips 2 and 3 in sections 1-6 the board's other chip
+was idle.
+
+"Set" is the value written with the firmware's SET_VOLTAGE message. "Readback" is the regulator's output reading
+(the driver's hwmon): set + 12..18 mV at idle, set - 16..17 mV at about 185 A. Offline mining: m 16384, 32 panels,
+every share through the official verifier and compared with the reference model, wrong-nonce controls, completeness
+checks (every 20th nonce in the sweeps and soaks, every 100th in the paired runs). Golden mode: every hash tile of
+a pass against the reference model (m 256, 4 panels, 5 nonces = 211,200 tiles; m 512, 4 panels, 3 nonces).
+
+1. Firmware curve and the floor-crossing clock (read-only messages)
+
+                                                  chip 1    chip 2    chip 3
+curve mV at  800 MHz                              688       687       690
+             850                                  691       690       693
+             900                                  695       694       697
+             950                                  701       699       702
+             1000                                 707       706       709
+             1100                                 724       723       725
+             1200                                 765       764       767
+             1350                                 806       805       808
+highest clock with a firmware target of 700 mV    949 MHz   959 MHz   935 MHz
+VCORE readback at idle, defaults                  714-718   713       712
+VCOREM readback (commanded 850 mV, never written) 871-872   870       870
+
+Default run at the 125 W limit: 874-886 MHz at 685 mV readback (chips 2, 3): the chip sits on the firmware's 700 mV
+floor (vdd_min) and the clock gives way.
+
+2. Mode pin: host fmax at the floor-crossing clock, voltage written once (5 minutes of mining per step)
+
+Golden mode exact at every step on every chip (5 + 3 nonces, 0 wrong tiles).
+
+chip 3 (host fmax 935 MHz)
+set mV   readback  AICLK  W core  T MAC/s  pJ/MAC  C     shares    checks  note
+default  685.2     874    123.8   95.89    1.291   60.2  107/107   64/64   no host fmax
+695      678.9     882    123.5   97.09    1.272   62.2  118/118   65/65
+690      673.3     888    123.6   97.75    1.264   64.8  117/117   65/65
+685      667.9     903    123.7   99.29    1.246   65.7  91/91     66/66
+680      662.5     921    123.9   101.33   1.223   66.0  115/115   68/68
+675      657.3     931    122.9   102.31   1.202   66.0  128/128   68/68   clock at the limit from here
+670      653.0     931    120.7   102.31   1.180   65.8  111/111   68/68
+665      648.1     931    120.6   102.30   1.178   65.6  104/104   68/68   firmware messages unanswered for 90 s
+665      648.7     931    117.8   102.33   1.151   63.4  117/117   68/68   repeat: no silence
+660      644.0     931    116.9   102.29   1.143   64.3  120/120   68/68
+655      639.6     931    113.1   102.34   1.105   63.1  108/108   68/68   messages unanswered from 31 s to the end
+
+chip 2 (host fmax 959 MHz)
+set mV   readback  AICLK  W core  T MAC/s  pJ/MAC  shares    checks
+default  685.3     886    124.3   97.32    1.277   98/98     65/65
+695      679.4     897    122.6   98.69    1.242   106/106   66/66
+690      674.0     912    124.4   100.37   1.240   118/118   67/67
+685      668.3     929    124.5   102.14   1.219   106/106   68/68
+680      662.9     949    124.7   104.40   1.194   123/123   70/70
+675      658.5     956    123.0   105.06   1.171   113/113   70/70
+670      653.9     956    121.4   105.04   1.155   124/124   70/70
+
+chip 1 (host fmax 949 MHz; the tool's profile search, miner/undervolt profile 1; shares and checks per step)
+set mV   readback  AICLK  W core  T MAC/s  pJ/MAC  C     shares    checks
+700      685.4     943    122.3   103.58   1.181   59.2  96/96     69/69   firmware voltage, host fmax only
+695      680.5     943    121.1   103.11   1.175   59.4  119/119   69/69
+690      675.7     943    119.0   102.94   1.156   58.6  116/116   69/69
+685      670.6     943    117.0   103.42   1.131   58.5  111/111   69/69
+680      666.1     943    115.9   103.41   1.121   58.2  137/137   69/69
+675      661.2     943    114.2   103.86   1.099   58.1  96/96     69/69
+670      656.5     943    113.2   103.85   1.090   58.2  119/119   69/69
+Lowest clean value 670 mV (the tool's default floor; nothing lower was tried on this chip); operating point by the
+tool's rule (lowest clean + 10 mV) 680 mV. Golden mode exact at every step, thermal-trip counter 0 throughout.
+This chip already runs at its floor-crossing clock at 700 mV (943 MHz at 122 W, below the 125 W limit), so in mode
+pin a lower voltage lowers the power (122.3 -> 113.2 W, energy per MAC -7.7 % at 670 mV) and leaves the rate where it
+is; chips 2 and 3 run 874-886 MHz at defaults and gain clock. Condition of the steps at 695-680 mV: host CPU load
+average 35-50. An earlier search on this chip, which ended at 685 mV, gave 103.88, 103.88, 103.88, 103.87 T MAC/s at
+700, 695, 690, 685 mV.
+
+3. Firmware target fixed with FORCE_VDD 700 (mode force), host fmax raised with each step, 5 minutes per point,
+   driver telemetry only (no message while the load runs)
+
+chip 3
+set mV  host fmax  AICLK  readback  W core   A        T MAC/s  pJ/MAC  shares    checks  vs default 95.26
+670     960        956    653.1     121.4    186.6    105.08   1.156   119/119   70/70   +10.3 %
+665     980        975    647.4     121.4    188.0    107.16   1.133   119/119   71/71   +12.5 %
+660     1000       1000   642.2     123.5    192.8    109.91   1.123   127/127   73/73   +15.4 %
+655     1020       1018   637.4     121.3    190.8    112.00   1.083   136/136   75/75   +17.6 %
+650     1040       1037   631.5     123.0    195.3    114.01   1.078   124/124   76/76   +19.7 %
+645     1060       1056   626       123-125  197-200  exact for 254 s (103/103, 65/65), then the board left the bus
+
+chip 2
+set mV  host fmax  AICLK  readback  W core  T MAC/s  pJ/MAC  shares    checks  vs default 97.32
+670     980        975    652.7     122.1   107.15   1.139   135/135   71/71   +10.1 %
+665     1000       1000   647.0     124.6   109.94   1.133   127/127   73/73   +13.0 %
+660     1020       1018   642.5     123.8   111.99   1.105   134/134   75/75   +15.1 %
+655     1040       1037   637.1     123.1   114.06   1.080   116/116   76/76   +17.2 %
+650     1060       1056   632.0     123.8   116.01   1.067   124/124   77/77   +19.2 %
+(645 mV was not tried on chip 2.)
+
+The points below 670 mV are in the zone of the failures of section 6; the tool does not go there by default.
+
+4. Paired comparisons (8 minutes per arm, the first 2 minutes discarded, both orders)
+
+chip 3, order default, pin, hold, hold, pin, default
+arm                                           T MAC/s          AICLK     W core        pJ/MAC        vs default
+default (automatic, no host fmax)             95.31, 95.21     863, 865  125.1, 124.1  1.313, 1.303
+675 mV, host fmax 935 (mode pin)              102.74, 102.75   931       122.5, 122.7  1.192, 1.195  +7.9 % rate, -8.8 % energy per MAC
+670 mV, host fmax 955, voltage re-applied     104.82, 104.82   950       123.2, 123.5  1.175, 1.179  +10.0 % rate, -10.0 % energy per MAC
+  after each firmware overwrite (a method the tool does not use; mode force reaches the same point)
+
+chip 2, order default, pin, force, force, pin, default
+arm                                           T MAC/s          AICLK     W core        pJ/MAC        vs default
+default (automatic, no host fmax)             96.90, 97.07     878, 880  124.4, 123.8  1.284, 1.275
+675 mV, host fmax 959 (mode pin)              105.52, 105.51   956       123.1, 123.2  1.167, 1.168  +8.8 % rate, -8.8 % energy per MAC
+670 mV, FORCE_VDD 700, host fmax 980 (force)  107.57, 107.56   975       122.7, 123.4  1.141, 1.147  +10.9 % rate, -10.6 % energy per MAC
+
+All arms exact (shares 143-213 each, checks 21-23 each); the clock never sat on the firmware's 800 MHz floor.
+Mean of chips 2 and 3: +8.3 % at 675 mV in mode pin, +10.5 % at 670 mV with the clock allowed higher (chip 3 by
+re-applying the voltage after each firmware overwrite, chip 2 with FORCE_VDD 700).
+
+chip 1, the profile's point (680 mV, mode pin, host fmax 949), order default, profile, profile, default
+arm                                           T MAC/s          AICLK     W core        pJ/MAC        vs default
+default (automatic, no host fmax)             104.92, 104.76   949, 948  124.5, 123.7  1.187, 1.181
+680 mV, host fmax 949 (mode pin)              104.35, 104.35   943       116.1, 115.6  1.112, 1.107  -0.5 % rate, -6.3 % energy per MAC
+All arms exact (shares 166-201 each, checks 23 each). At defaults this chip already runs at its floor-crossing
+clock, so mode pin holds the clock 5-6 MHz lower and saves 8 W; it gains no rate. With 120 workers the same chip
+is power-limited at a lower clock and does gain (section 7).
+
+5. Soaks
+
+chip 3, 675 mV, mode pin (host fmax 935), 60 min: 102.29 T MAC/s, 931 MHz, 122.7 W, readback 657.7 mV, 62-66 C,
+  shares 1383/1383, checks 813/813, controls accepted 0/139, no message silence (2 messages per second throughout).
+chip 3, 670 mV, host fmax 955, 20 min: 104.37 T MAC/s, 950 MHz, 123.1 W, shares 472/472, checks 521/521 evaluated
+  of 553 (the host-side checker was still working through its backlog when the run was ended).
+chip 2, 675 mV, mode pin (host fmax 959), 20 min: 105.06 T MAC/s, 956 MHz, 122.5 W, readback 658.3 mV, shares
+  473/473, checks 279/279, controls accepted 0/48, no message silence.
+chip 1, 680 mV, mode pin (host fmax 949), through the supervisor and the pool path against a local stand-in pool,
+  2 x 16 min: 104.2 T MAC/s, 943 MHz, 116-117 W, readback 666 mV, 58-59 C, shares 672/672 verified and accepted,
+  checks 90/90, controls accepted 0/35, thermal-trip counter 0.
+
+6. Failures and limits
+
+a. Message silence (chip 3). At 665 mV set under load: no firmware message answered for 90 s (not reproduced in a
+   second 5-minute run); at 655 mV from 31 s to the end of the run; at 650 mV after 30 s and 44 s; one run of 1,785
+   messages at 655 mV had none. It does not depend on the message type. Mining stayed exact, telemetry kept
+   updating, answers returned when the miner closed. During a silence the request write pointer of the firmware's
+   message queue read 0x402 where the driver had written 2: one bit of a host write into the firmware's memory was
+   wrong; no answer arrived until the miner closed. Seen 6 times at 650-665 mV set under load; never at 670 mV and
+   above in about 20,000 messages; never at idle from 660 down to 600 mV.
+b. Board drop. Chip 3 at 645 mV set (626 mV readback, 61 C, about 198 A): after 254 s of exact mining both chips of
+   the board vanished from the driver with no message in flight; the chip's thermal-trip counter went from 1 to 2.
+   Earlier, at 620 mV set at light load (48 C), the same with the counter going from 0 to 1. A board reset brought
+   both chips back at the firmware's defaults each time. Chip 2 was not taken to a failure.
+c. No ceiling. Read over PMBus, the regulator reported VOUT_MAX 2300 mV and VOUT_MIN 250 mV on both rails; a PMBus
+   write of VOUT_MAX 900 mV was acknowledged and the register still read 2300 mV (measured on chip 2's core
+   regulator). The firmware's SET_VOLTAGE handler has no range check (set_voltage_handler in
+   lib/tenstorrent/bh_arc/regulator.c of tenstorrent/tt-zephyr-platforms as of commit 514761d9); FORCE_VDD accepts
+   0 or a value between the table's vdd_min and vdd_max (ForceVdd in lib/tenstorrent/bh_arc/voltage.c; 700 and
+   900 mV in boards/tenstorrent/tt_blackhole/spirom_data_tables/P300C_L/fw_table.txt and P300C_R/fw_table.txt).
+d. Light load. Golden mode (about 25 W) with FORCE_VDD 700, the voltage written at idle, 5 nonces per cell on chip 3;
+   wrong tiles (passes with errors / passes), "." exact, a row stops at its first failing cell:
+
+   set mV (readback)  1100  1150  1175         1199         1225  1250          1275        1300  1325 MHz
+   700 (713)          .     .     .            .            .     .             .           .     hang
+   690 (703)          .     .     .            .            .     .             396 (2/5)
+   680 (693)          .     .     .            .            .     160 (1/5)
+   670 (684)          .     .     .            264 (1/5)
+   660 (674)          .     .     80 (1/5)
+
+   1,929 of the 1,930 wrong tiles dumped lie in one grid row, and in those the device hash equals BLAKE3 of the
+   device's own (wrong) transcript. The errors are intermittent, on a boundary of about 3.5 MHz per mV.
+   With a lowered voltage the first wrong tiles of a row appeared at 1175 to 1275 MHz; 1150 MHz was exact in every
+   row. At the firmware's own voltage none appeared up to 1300 MHz, and 1325 MHz hung. The tool keeps the host fmax
+   set whenever the voltage is lowered. Under mining load no wrong result was
+   produced at any voltage on any chip.
+
+7. Chip 1 with Ethernet dispatch, 120 workers (tt-metal with the three patches of patches/README.md), mode force
+
+With 120 workers the chip runs 877 MHz at defaults, below its floor-crossing clock of 949 MHz. The tool's search in
+mode force (FORCE_VDD 700, host fmax 969 MHz), 5 minutes of mining per step, golden mode 5/5 and 3/3 at every step,
+thermal-trip counter 0:
+
+set mV   readback  AICLK  W core  T MAC/s  pJ/MAC  C     shares    checks  vs 700 mV
+700      685.3     877    123.3   105.41   1.170   59.9  97/97     65/65
+695      680.0     886    123.7   106.48   1.162   61.4  112/112   65/65   +1.0 %
+690      674.4     902    123.5   108.24   1.141   62.1  141/141   66/66   +2.7 %
+685      669.0     917    123.9   110.11   1.125   63.1  121/121   67/67   +4.5 %
+680      663.4     940    124.3   112.88   1.101   60.9  119/119   69/69   +7.1 %
+675      658.4     962    123.7   115.50   1.071   59.9  126/126   71/71   +9.6 %
+670      653.2     968    122.1   116.19   1.051   60.4  138/138   71/71   +10.2 %  clock at the limit
+Lowest clean value 670 mV (the default floor); operating point by the tool's rule 680 mV. At 680 mV the clock is
+still below the floor-crossing clock, so mode pin and mode force are the same point there; they differ from 675 mV
+down.
+
+Paired, 8 minutes per arm, the first 2 minutes discarded, order default, force, pin, pin, force, default:
+arm                                           T MAC/s          AICLK     W core        pJ/MAC        C           vs default
+default (automatic, no host fmax)             106.26, 106.93   882, 886  124.7, 124.8  1.174, 1.167  57.9, 55.7
+680 mV, FORCE_VDD 700, host fmax 969 (force)  113.18, 114.67   938, 951  124.6, 124.6  1.101, 1.086  61.4, 57.1  +6.9 % rate, -6.6 % energy per MAC
+680 mV, host fmax 949 (pin)                   113.77, 113.49   943, 940  123.7, 124.6  1.087, 1.098  59.1, 60.3  +6.6 % rate, -6.7 % energy per MAC
+All arms exact (shares 165-195 each, checks 21-23 each). The two modes do not differ at 680 mV beyond the spread
+between repeats. Conditions: the arms ran 55.7-61.4 C; the board's other chip was open and idle at 1350 MHz in one
+arm, and the board was reset between the first and second arm.
+
+8. The tool and the supervisor on chip 1 (2026-12-15)
+
+No hang, no board leaving the bus, no unanswered message, no thermal-trip count and no wrong result at 670-700 mV on
+chip 1 (three searches, 32 minutes through the supervisor, ten paired arms; about 130 voltage steps written by the
+tool).
+- status, apply --set 695 and restore at idle in both modes: readback 717 -> 710 -> 714-717 mV, host fmax 949 MHz
+  (pin) and 969 MHz (force), defaults verified after restore.
+- A second process opened the chip during a search, at 685 mV: the tool refused the step to 680 mV and the restore
+  while the chip was held, and restored the defaults once it was closed.
+- Supervisor, profile applied before each start: miner made to exit (stop file): defaults restored in 6 s, applied
+  again, restarted; supervisor stop: defaults restored.
+- After a board reset (once following a miner that exited with code 124, once from outside between two runs): the
+  next start found the recorded value gone (heartbeat counter restarted, default readback), treated the chip as at
+  defaults and applied the profile again; mining resumed 59 s after the exit with code 124.
+- Thermal-trip policy (blackhole/README.md, "What happens on a thermal trip"): its decisions were tested with a fake
+  driver; the board reset and restart at defaults that it uses ran on this chip with a simulated counter. No real
+  trip occurred at 670 mV or above.
+- These runs were made before the changes of the second review (reset verification by the supervisor, board reset
+  lock, calibration refresh, the calibrate command, exit codes 9 to 11 and 130). Those changes were tested with the
+  fake driver only (miner/tests/test_undervolt.py) and have not run on a chip. No over-voltage reading occurred in
+  any run, so the reaction to one never ran on hardware.
+
+9. Four chips with 120 workers (Ethernet dispatch, tt-metal with the three patches), mode force, margin 15 mV
+
+Each chip profiled alone with the tool (miner/undervolt profile N --mode force --margin 15) and compared with the
+defaults in paired 8-minute runs, order default, profile, profile, default, first 2 minutes discarded; one chip
+loaded at a time, except that chip 0's default runs overlapped chip 2's search and chip 1's paired runs overlapped
+chip 3's search (other board). Every search was clean from 700 down to 670 mV (golden mode and 5 minutes of mining
+per step); operating point 670 + 15 = 685 mV on chips 1, 2 and 3.
+
+Chip 0 is not under-volted: its firmware curve lies above 700 mV at every clock (710 mV at 800 MHz, 718 at 900),
+so it does not sit on the firmware's floor (it runs at 697 mV loaded readback at defaults); the tool refuses it
+before any write.
+
+chip  host fmax  default T MAC/s  at 685 mV force   gain     AICLK       W core         pJ/MAC          C
+0     -          100.06, 99.43    not under-volted   -        831, 826    124.6, 124.9   1.245, 1.256    58-60
+1     969        105.69, 104.82   111.30, 111.18     +5.7 %   874 -> 923  124.5 -> 124.3 1.182 -> 1.117  59-61
+2     979        101.41, 101.43   106.98, 107.26     +5.6 %   842 -> 889  124.2 -> 124.3 1.224 -> 1.160  54
+3     955        101.21, 101.20   107.06, 107.11     +5.8 %   839 -> 888  124.3 -> 124.2 1.229 -> 1.160  55
+mean  -          101.91           106.30             +4.3 %   (chip 0 counted at its default rate in both)
+All arms exact (shares 143-207, checks 20-22 each); thermal-trip counters unchanged.
+
+Search steps (T MAC/s at 700 / 695 / 690 / 685 / 680 / 675 / 670 mV set, one 5-minute step each):
+chip 2: 101.72 / 103.23 / 103.55 / 104.67 / 106.95 / 110.48 / 113.08 (clock 846 -> 942 MHz)
+chip 3:  99.99 / 101.18 / 102.80 / 104.79 / 106.91 / 109.06 / 112.37 (clock 833 -> 936 MHz)
+
+All four chips mining at once (through the supervisor against a local stand-in pool, completeness checks every 20th
+nonce in the first arm and every 50th in the second, so the two arms are not a clean pair):
+                          chip 0        chip 1        chip 2        chip 3        box
+defaults, 10 min          97.34         100.79        96.72         96.21         391.1 T MAC/s
+  clock MHz / C max       808 / 71.2    836 / 75.7    806 / 70.7    804 / 75.4
+profiles, 30 min          96.62         104.60        98.78         98.17         398.2 T MAC/s (+1.8 %)
+  set mV / readback       - / 694.8     685 / 669.4   685 / 669.0   685 / 667.9
+  clock MHz / C max       805 / 74.2    868 / 78.4    820 / 73.0    816 / 77.8
+In the four-chip run the chips reached 70.7-75.7 C at defaults and 73.0-78.4 C with the profiles (54-61 C alone;
+78.4 C is 1.6 C below the 80 C from which the trip policy skips the re-test), and three of them ran 804-808 MHz at
+defaults (asic_fmin: 800 in the P300C fw_table.txt); with the profiles the three under-volted chips ran 816-868 MHz.
+30-minute run: shares 552/552 verified and accepted, completeness checks 527/527, controls accepted 0, thermal-trip
+counters unchanged, no hang, no unanswered message; defaults restored on all three chips at the stop. At each job
+switch the load drops for a moment: the readback rises to about 700 mV and the clock touches the host fmax, then both
+return.
+
+10. The supervisor's over-voltage reaction on hardware (2026-12-16; GDDR parking on)
+-------------------------------------------------------------------------------------
+
+Board 2,3, a supervisor for chips 2 and 3 only, a local stand-in pool, both chips at their profiles (685 mV, mode
+force). The supervisor read the driver's sysfs through a mirror in which chip 3's in0_input could be replaced by a
+fixed false value (900 mV); no voltage was raised, the chips stayed at 685 mV set. The reset command was the real one
+(tt-smi 3.1.1, -r 2,3 --no_reinit). Chips 0 and 1 mined offline meanwhile (other board).
+
+time (UTC)  event
+05:31:28    chip 3 reads 900 mV (false, held)
+05:31:29    OVER-VOLTAGE READING on chip 3; stop requested for chips 2 and 3; marker written into both chips' records,
+            event into chip 3's profile (disabled); board reset started at once
+05:31:33    reset command rc 0; the supervisor sees both heartbeat counters restart
+05:32:03    not verified within 30 s (the false reading is not a default readback): board blocked, both chips DISABLED,
+            status "!! board 2,3: ... reset not confirmed: reset the board by hand"
+05:33:04    reset repeated (61 s after the first reaction ended), rc 0, again not verified at 05:33:38
+05:34:16    real values let through: no further reset
+05:36:03    documented recovery by hand: tt-smi -r 2,3 --no_reinit, then `undervolt restore 2` and `restore 3`: each
+            saw the reset (heartbeat restarted, default readback 716 mV), cleared the marker, exit 0
+05:36:22    with the board still awaiting a verified reset, chip 3 reads 900 mV again (false, until the real heartbeat
+            restarts): reaction, reset rc 0 at 05:36:26, verified at once (heartbeat restarted, default readback on
+            both chips); both records removed, both default readings taken again; board left stopped "reset and
+            verified"
+
+The miners of chips 2 and 3 had seen their stop file at 05:31:29 (run summary written, state closing) and were in the
+close path when the reset started in the same second; both ended by SIGBUS (rc -7) before a GDDR wake-up result was
+logged. The supervisor does not wait for the miners before the reset: it requests the stop and resets at once. The
+next opens of chips 2 and 3 (05:57, after three more board resets) found every GDDR instance awake (no "parked at the
+start" line; east IO 9.0 and 10.0 W before parking). Chip 2's profile was not changed; chip 3's profile is disabled
+(2 events from this exercise) until it is profiled again. Board 0,1 meanwhile: 18 minutes of offline mining on each
+chip, 396/396 and 400/400 shares verified, 158/158 completeness checks each, no reset, no event.
+Not exercised on hardware: the tool's own over-voltage reaction, the trip re-test policy.
